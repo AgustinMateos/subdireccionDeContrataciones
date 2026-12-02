@@ -10,14 +10,14 @@ import {
   sectoresIyV, estadosIyV, puedeEditarIyV, puedeEliminarIyV, bloqueVacioIyV, camposObsIyV, claveObsIyV,
   CLASES_CONTRATACION_IYV, clasesIyV, unirClasesIyV, demoraInicioIyV,
   mesesDeAtrasoIyV, etiquetaMesIyV, leerMotivosAtrasoIyV, unirMotivosAtrasoIyV, MOTIVOS_DEMORA_IYV, MOTIVOS_FRACASO_IYV, MOTIVOS_ATRASO_IYV,
-  partidaIyV, partidaSegunObjetoIyV, esBienDeUsoIyV, esAnticipoIyV, RESOLUCIONES_CONV_IYV, ENCUADRES_IYV, contratacionesIyV, RESOLUCION_DE_EXP_IYV, FRENADO_DE_EXP_IYV, resolucionesIyV, expDeBloqueIyV, siguienteSubidaIyV, TITULO_BLOQUE_IYV,
+  RESOLUCIONES_CONV_IYV, ENCUADRES_IYV, contratacionesIyV, RESOLUCION_DE_EXP_IYV, FRENADO_DE_EXP_IYV, resolucionesIyV, expDeBloqueIyV, siguienteSubidaIyV, TITULO_BLOQUE_IYV,
   ORDEN_BLOQUES_IYV, datoBloqueIyV,
 } from "@/lib/cuadroIyV";
 import Paginacion, { OPCIONES_POR_PAGINA } from "./Paginacion";
 import CampoOpciones from "./CampoOpciones";
 import { FiltroColumna, Seccion } from "./PanelResoluciones";
 import { expParaBuscar } from "@/lib/numeroExpediente";
-import { PARTIDAS_INCISO_4, NO_ES_BIEN_DE_USO, FILTRO_BIENES_DE_USO, etiquetaPartida, noLlevaOrdenCompra, NO_LLEVA_OC } from "@/lib/inciso4";
+import { PARTIDAS_INCISO_4, noLlevaOrdenCompra, NO_LLEVA_OC } from "@/lib/inciso4";
 import { Campo_Select } from "./CamposFormulario";
 import EtiquetaResolucion from "./EtiquetaResolucion";
 import AnalisisLicitaciones from "./AnalisisLicitaciones";
@@ -36,10 +36,11 @@ const COLOR_BLOQUE = {
 // Columnas de inicio que muestran cuántos días faltan.
 const CON_DIAS = ["cInicio", "rInicio"];
 
-// Opciones del filtro de partida (como en Licitaciones).
-const OPCIONES_PARTIDA = [FILTRO_BIENES_DE_USO, ...Object.keys(PARTIDAS_INCISO_4).map(etiquetaPartida), etiquetaPartida(NO_ES_BIEN_DE_USO)];
+// Sin referencias a bienes de uso: ni la partida (filtro, ficha, Excel)
+// ni la solapa Presupuesto.
+const MOSTRAR_PRESUPUESTO = false;
 
-const filtroVacio = () => ({ resolucion: "", partida: "", texto: "", grupo: "", tipoServicio: "", agente: "", sector: "", estado: "", situacion: "", anioMov: "" });
+const filtroVacio = () => ({ resolucion: "", texto: "", grupo: "", tipoServicio: "", agente: "", sector: "", estado: "", situacion: "", anioMov: "" });
 
 // Días que faltan para una fecha (o hace cuántos pasó), como etiqueta.
 function EtiquetaDias({ dias }) {
@@ -124,10 +125,9 @@ const textoObs = lista => (lista || []).map(o => fmtFecha(String(o.fecha).slice(
 // columnas; las observaciones, con su historial por N° de expediente.
 function exportarExcel(hoja, filas, obsPorClave) {
   const def = HOJAS_IYV[hoja];
-  const campos = def.bloques.flatMap(b => b.campos.map(campo => ({ ...campo, bloque: b })));
+  const campos = def.bloques.flatMap(b => b.campos.filter(campo => !campo.partida).map(campo => ({ ...campo, bloque: b })));
   const titulo = campo => (campo.bloque === def.bloques[0] ? campo.label : campo.bloque.titulo + " - " + campo.label).toUpperCase();
-  const valor = (f, campo) => (campo.historial ? textoObs(obsPorClave.get(claveObsIyV(f.datos, f.id, campo)))
-    : campo.partida ? etiquetaPartida(partidaIyV(f.datos)) : f.datos?.[campo.k] || "");
+  const valor = (f, campo) => (campo.historial ? textoObs(obsPorClave.get(claveObsIyV(f.datos, f.id, campo))) : f.datos?.[campo.k] || "");
   const datos = [campos.map(titulo), ...filas.map(f => campos.map(campo => valor(f, campo)))];
   const ws = XLSX.utils.aoa_to_sheet(datos);
   ws["!cols"] = campos.map(campo => ({ wch: campo.largo || campo.historial ? 50 : campo.exp ? 16 : 18 }));
@@ -216,6 +216,8 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
   const [pagina, setPagina] = useState(0);
   const [porPagina, setPorPagina] = useState(OPCIONES_POR_PAGINA[1]);
   const [ficha, setFicha] = useState(null); // null | "nueva" | id
+  // Bloque de la ficha con que se abre (el de la columna tocada en la tabla).
+  const [fichaBloque, setFichaBloque] = useState(null);
   // Solapa Análisis (la misma de Licitaciones), cruzada con Resoluciones
   // por N° de expediente: cómo terminó la convocatoria (si el cuadro no lo
   // tiene cargado) y los motivos de no adjudicación. Se piden al abrirla.
@@ -310,7 +312,6 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
       if (f.situacion && d.estado !== f.situacion) return false;
       if (f.resolucion && !resolucionesIyV(d).includes(f.resolucion)) return false;
       if (f.anioMov && ultimoMovIyV(d).slice(0, 4) !== f.anioMov) return false;
-      if (f.partida === FILTRO_BIENES_DE_USO ? !esBienDeUsoIyV(d) : f.partida && etiquetaPartida(partidaIyV(d)) !== f.partida) return false;
       return true;
     });
   }, [deLaHoja, f, obsPorClave, hoja]);
@@ -406,18 +407,18 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
             (enAnalisis ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
           Análisis
         </button>
-        <button type="button" onClick={() => { setEnPresupuesto(true); setEnAnalisis(false); setF(filtroVacio()); setPagina(0); }}
+        {MOSTRAR_PRESUPUESTO && <button type="button" onClick={() => { setEnPresupuesto(true); setEnAnalisis(false); setF(filtroVacio()); setPagina(0); }}
           className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap " +
             (enPresupuesto ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
           Presupuesto {PRESUPUESTO_IYV.anio}
-        </button>
+        </button>}
       </div>
 
       {enPresupuesto ? (
-        <PresupuestoBienesDeUso cuadro="iyv" presupuesto={PRESUPUESTO_IYV} conAntecedentes archivo="informatica-y-varios-presupuesto" lista={contrataciones} resolucionesDeResoluciones={cruceAnalisis.resoluciones} onAbrir={id => setFicha(String(id).split(":")[0])} />
+        <PresupuestoBienesDeUso cuadro="iyv" presupuesto={PRESUPUESTO_IYV} conAntecedentes archivo="informatica-y-varios-presupuesto" lista={contrataciones} resolucionesDeResoluciones={cruceAnalisis.resoluciones} onAbrir={id => { setFichaBloque(null); setFicha(String(id).split(":")[0]); }} />
       ) : enAnalisis ? (
         <AnalisisLicitaciones lista={contrataciones} motivosResoluciones={cruceAnalisis.motivos} resolucionesDeResoluciones={cruceAnalisis.resoluciones}
-          onAbrir={id => setFicha(String(id).split(":")[0])}
+          onAbrir={id => { setFichaBloque(null); setFicha(String(id).split(":")[0]); }}
           resoluciones={RESOLUCIONES_CONV_IYV} partidaDe={e => e.partida} esBienDeUso={e => !!PARTIDAS_INCISO_4[e.partida]}
           encuadres={ENCUADRES_IYV} etiquetaJurisdiccion="Fuero" archivo="informatica-y-varios-analisis" />
       ) : (
@@ -438,7 +439,7 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
             </button>
             {campoIyV(hoja, "cExp") && <ExportarExpedientes hoja={hoja} filas={filtradas} />}
             {puedeEditar && (
-              <button type="button" onClick={() => setFicha("nueva")} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800">
+              <button type="button" onClick={() => { setFichaBloque(null); setFicha("nueva"); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800">
                 <Plus size={14} /> Cargar fila
               </button>
             )}
@@ -458,7 +459,6 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
           <FiltroColumna valor={f.resolucion} etiqueta="Resolución conv.: todas" opciones={RESOLUCIONES_CONV_IYV} onChange={v => set("resolucion", v)} />
           {tieneSituacion && <FiltroColumna valor={f.situacion} etiqueta="Tramitando y finalizados" opciones={opciones.situacion} onChange={v => set("situacion", v)} />}
           <FiltroColumna valor={f.anioMov} etiqueta="Último mov.: todos" opciones={opciones.anioMov} onChange={v => set("anioMov", v)} />
-          <FiltroColumna valor={f.partida} etiqueta="Todas las partidas" opciones={OPCIONES_PARTIDA} onChange={v => set("partida", v)} />
         </div>
 
         <div className="overflow-x-auto">
@@ -486,13 +486,13 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
                 // Un grupo nuevo (otro código) arranca con una línea más marcada.
                 const nuevoGrupo = tieneGrupo && i > 0 && d.grupo !== filasPagina[i - 1].datos.grupo;
                 return (
-                  <tr key={x.id} onClick={() => setFicha(x.id)}
+                  <tr key={x.id} onClick={() => { setFichaBloque(null); setFicha(x.id); }}
                     className={"border-b hover:bg-slate-50/60 cursor-pointer align-top text-xs text-slate-700 " + (nuevoGrupo ? "border-t-2 border-t-slate-300 " : "") + "border-slate-50"}>
-                    {bloquesTabla.map(({ claves }, bi) => claves.map((k, j) => {
+                    {bloquesTabla.map(({ bloque, claves }, bi) => claves.map((k, j) => {
                       const campo = campoIyV(hoja, k);
                       const valor = d[k];
                       return (
-                        <td key={k} className={"py-2 px-3 " + (bi > 0 && j === 0 ? "border-l border-slate-100 " : "") + (campo.exp ? "whitespace-nowrap" : "")}>
+                        <td key={k} onClick={e => { e.stopPropagation(); setFichaBloque(bloque.id); setFicha(x.id); }} className={"py-2 px-3 " + (bi > 0 && j === 0 ? "border-l border-slate-100 " : "") + (campo.exp ? "whitespace-nowrap" : "")}>
                           <span title={valor || ""} className={(campo.exp ? "font-mono font-semibold text-slate-900 " : "") + (k === "objeto" ? "line-clamp-2 min-w-[180px] " : "line-clamp-2 ")}>
                             {valor || "-"}
                           </span>
@@ -500,11 +500,6 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
                           {RESOLUCION_DE_EXP_IYV[k] && <EtiquetaResolucion valor={d[RESOLUCION_DE_EXP_IYV[k]]} />}
                           {RESOLUCION_DE_EXP_IYV[k] && esFrenado(d[RESOLUCION_DE_EXP_IYV[k]]) && (
                             <span className="block mt-0.5 text-[10px] text-yellow-900 whitespace-normal">{textoFrenado(...FRENADO_DE_EXP_IYV[k].map(x => d[x]), hoy)}</span>
-                          )}
-                          {k === "objeto" && esBienDeUsoIyV(d) && (
-                            <span title={etiquetaPartida(partidaIyV(d))} className="block mt-1 w-fit text-[10px] font-semibold px-1.5 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-800">
-                              {partidaIyV(d)} · Bien de uso
-                            </span>
                           )}
                         </td>
                       );
@@ -524,6 +519,7 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
       {ficha && (
         <FichaFila
           key={ficha}
+          bloqueInicial={fichaBloque}
           hoja={seleccionada?.hoja || hoja}
           inicial={seleccionada}
           puedeEditar={puedeEditar}
@@ -543,7 +539,7 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
 
 // Ficha de una fila: sus campos por bloque (editables para el
 // departamento) y el historial de cambios.
-function FichaFila({ hoja, inicial, puedeEditar, puedeEliminar, onCerrar, onGuardar, onEliminar, onAccion, obsPorClave, onAgregarObs, onBorrarObs }) {
+function FichaFila({ hoja, bloqueInicial, inicial, puedeEditar, puedeEliminar, onCerrar, onGuardar, onEliminar, onAccion, obsPorClave, onAgregarObs, onBorrarObs }) {
   const def = HOJAS_IYV[hoja];
   const [d, setD] = useState(() => ({ ...(inicial?.datos || {}) }));
   const [solapa, setSolapa] = useState("datos");
@@ -605,7 +601,7 @@ function FichaFila({ hoja, inicial, puedeEditar, puedeEliminar, onCerrar, onGuar
   // Servicios y Antecedentes: un bloque a la vez (servicio, vigente,
   // continuidad, renovación), elegido en la barra de arriba.
   const conBloques = def.bloques.some(b => COLOR_BLOQUE[b.id]);
-  const [bloque, setBloque] = useState(def.bloques[0].id);
+  const [bloque, setBloque] = useState(def.bloques.some(b => b.id === bloqueInicial) ? bloqueInicial : def.bloques[0].id);
   const bloqueVisible = def.bloques.find(b => b.id === bloque) || def.bloques[0];
   const bloqueConCambios = b => !!inicial && b.campos.some(c => (d[c.k] || "") !== (inicial.datos?.[c.k] || ""));
 
@@ -629,7 +625,7 @@ function FichaFila({ hoja, inicial, puedeEditar, puedeEliminar, onCerrar, onGuar
         <div key={campo.k} className="col-span-2">
           <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label} <span className="font-normal text-slate-400">(uno o varios)</span></span>
           <div className="flex flex-wrap gap-1.5">
-            {CLASES_CONTRATACION_IYV.map(x => (
+            {CLASES_CONTRATACION_IYV.filter(x => x !== "Bien de uso" || elegidas.includes(x)).map(x => (
               <button key={x} type="button" onClick={() => cambiar(x)} aria-pressed={elegidas.includes(x)}
                 className={"px-3 py-1.5 rounded-md border text-xs font-medium transition-colors " +
                   (elegidas.includes(x) ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-300 hover:border-slate-500")}>
@@ -640,27 +636,7 @@ function FichaFila({ hoja, inicial, puedeEditar, puedeEliminar, onCerrar, onGuar
         </div>
       );
     }
-    if (campo.partida) {
-      const segun = "Según el objeto: " + etiquetaPartida(partidaSegunObjetoIyV(d.objeto));
-      const nota = esAnticipoIyV(d) ? "Anticipo de fondos: nunca cuenta como bien de uso." : null;
-      if (!puedeEditar) {
-        return (
-          <div key={campo.k} className="col-span-2 min-w-0">
-            <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
-            <p className="text-sm text-slate-900">{etiquetaPartida(partidaIyV(d)) + (d.partida ? "" : " (según el objeto)")}</p>
-            {nota && <p className="text-[11px] text-slate-500 mt-0.5">{nota}</p>}
-          </div>
-        );
-      }
-      return (
-        <div key={campo.k} className="col-span-2">
-          <Campo_Select label="Partida (Inciso 4 · bienes de uso)" value={d.partida || ""} onChange={v => set("partida", v)}
-            opciones={["", ...Object.keys(PARTIDAS_INCISO_4), NO_ES_BIEN_DE_USO]}
-            labels={{ "": segun, ...Object.fromEntries([...Object.keys(PARTIDAS_INCISO_4), NO_ES_BIEN_DE_USO].map(p => [p, etiquetaPartida(p)])) }} />
-          {nota && <p className="text-[11px] text-slate-500 mt-1">{nota}</p>}
-        </div>
-      );
-    }
+    if (campo.partida) return null;
     if (campo.historial) {
       return (
         <div key={campo.k} className="col-span-2 md:col-span-4">
@@ -897,7 +873,7 @@ const grupoDeCampo = k => (GRUPOS_BLOQUE.find(g => g.claves?.includes(conceptoDe
 function BloqueFicha({ bloque, d, puedeEditar, hoy, campoUI }) {
   const deContratacion = !!COLOR_BLOQUE[bloque.id];
   const vacio = deContratacion && bloqueVacioIyV(d, bloque.id);
-  const visibles = bloque.campos.filter(c => !(c.si && !c.si(d) && !d[c.k]) && (puedeEditar || d[c.k] || (c.historial && !vacio)));
+  const visibles = bloque.campos.filter(c => !c.partida && !(c.si && !c.si(d) && !d[c.k]) && (puedeEditar || d[c.k] || (c.historial && !vacio)));
   if (!deContratacion) {
     return (
       <div className="rounded-lg border border-slate-200 p-4">
