@@ -15,14 +15,16 @@ import {
 } from "@/lib/cuadroIyV";
 import Paginacion, { OPCIONES_POR_PAGINA } from "./Paginacion";
 import CampoOpciones from "./CampoOpciones";
-import { FiltroColumna, Seccion } from "./PanelResoluciones";
+import { FiltroColumna } from "./PanelResoluciones";
 import { expParaBuscar } from "@/lib/numeroExpediente";
 import { PARTIDAS_INCISO_4, noLlevaOrdenCompra, NO_LLEVA_OC } from "@/lib/inciso4";
-import { Campo_Select } from "./CamposFormulario";
+import { Paso, Campo, BotonOpcion, Entrada, ElegirDeLista, ElegirDia, CLASE_ENTRADA } from "./FormularioFacil";
 import EtiquetaResolucion from "./EtiquetaResolucion";
 import AnalisisLicitaciones from "./AnalisisLicitaciones";
 import PresupuestoBienesDeUso from "./PresupuestoBienesDeUso";
 import { PRESUPUESTO_IYV } from "@/lib/presupuestoIyV";
+import { FUEROS_RESOLUCIONES } from "@/lib/resoluciones";
+import { ORGANISMOS } from "@/lib/constants";
 import { unirMotivos, esFrenado, textoFrenado } from "@/lib/resolucionConv";
 
 const norm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
@@ -37,8 +39,9 @@ const COLOR_BLOQUE = {
 const CON_DIAS = ["cInicio", "rInicio"];
 
 // Sin referencias a bienes de uso: ni la partida (filtro, ficha, Excel)
-// ni la solapa Presupuesto.
+// ni las solapas Presupuesto y Análisis (que muestra y filtra la partida).
 const MOSTRAR_PRESUPUESTO = false;
+const MOSTRAR_ANALISIS = false;
 
 const filtroVacio = () => ({ resolucion: "", texto: "", grupo: "", tipoServicio: "", agente: "", sector: "", estado: "", situacion: "", anioMov: "" });
 
@@ -76,16 +79,16 @@ function MotivosAtraso({ label, meses, valor, onChange, puedeEditar }) {
   if (!todos.length) return null;
   const cambiar = (mes, v) => onChange(unirMotivosAtrasoIyV({ ...motivos, [mes]: v }));
   return (
-    <div className="col-span-2 md:col-span-4">
-      <span className="block text-xs font-medium text-slate-600 mb-1">{label}</span>
-      <div className="rounded-md border border-slate-200 divide-y divide-slate-100 bg-white">
+    <div className="md:col-span-2">
+      <p className="text-sm font-medium text-slate-800 mb-1.5">{label}</p>
+      <div className="rounded-lg border border-slate-200 divide-y divide-slate-100 bg-white">
         {todos.map(mes => {
           const v = motivos[mes] || "";
           const enLista = !v || MOTIVOS_ATRASO_IYV.includes(v);
           const fueraDelAtraso = !meses.includes(mes);
           return (
             <div key={mes} className="flex flex-wrap items-center gap-2 px-3 py-2">
-              <span className={"w-32 shrink-0 text-xs font-medium " + (fueraDelAtraso ? "text-slate-400" : "text-slate-700")}
+              <span className={"w-36 shrink-0 text-sm font-medium " + (fueraDelAtraso ? "text-slate-400" : "text-slate-700")}
                 title={fueraDelAtraso ? "Este mes ya no está dentro del atraso (cambiaron las fechas)" : undefined}>
                 {etiquetaMesIyV(mes)}
               </span>
@@ -94,7 +97,7 @@ function MotivosAtraso({ label, meses, valor, onChange, puedeEditar }) {
               ) : (
                 <>
                   <select value={enLista ? v : "Otro"} onChange={e => cambiar(mes, e.target.value)}
-                    className="flex-1 min-w-[220px] text-sm border border-slate-300 rounded-md px-2 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-slate-800">
+                    className="flex-1 min-w-[220px] text-base border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-slate-800">
                     <option value="">Sin motivo cargado</option>
                     <optgroup label="Demora">{MOTIVOS_DEMORA_IYV.map(m => <option key={m} value={m}>{m}</option>)}</optgroup>
                     <optgroup label="Fracaso de la convocatoria">{MOTIVOS_FRACASO_IYV.map(m => <option key={m} value={m}>{m}</option>)}</optgroup>
@@ -103,7 +106,7 @@ function MotivosAtraso({ label, meses, valor, onChange, puedeEditar }) {
                   {!enLista && (
                     <input autoFocus={v === "Otro"} value={v === "Otro" ? "" : v} placeholder="Escribí el motivo"
                       onChange={e => cambiar(mes, e.target.value || "Otro")}
-                      className="flex-1 min-w-[200px] text-sm border border-slate-300 rounded-md px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                      className="flex-1 min-w-[200px] text-base border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800" />
                   )}
                   {fueraDelAtraso && (
                     <button type="button" onClick={() => cambiar(mes, "")} className="text-xs text-slate-500 hover:text-red-600">Quitar</button>
@@ -319,6 +322,21 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
   const totalPaginas = Math.max(1, Math.ceil(filtradas.length / porPagina));
   const paginaActual = Math.min(pagina, totalPaginas - 1);
   const filasPagina = filtradas.slice(paginaActual * porPagina, (paginaActual + 1) * porPagina);
+  // Fuero y organismo de la ficha: se eligen de una lista (los fueros de
+  // Resoluciones y los organismos de la app, más lo que ya esté cargado en
+  // el cuadro), sin repetir mayúsculas / tildes, en orden alfabético.
+  const listasFicha = useMemo(() => {
+    const unir = (...listas) => {
+      const vistos = new Map();
+      for (const v of listas.flat()) {
+        const t = String(v || "").trim();
+        if (t && !vistos.has(norm(t))) vistos.set(norm(t), t);
+      }
+      return [...vistos.values()].sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base", numeric: true }));
+    };
+    const cargados = k => lista.map(x => x.datos?.[k]);
+    return { fuero: unir(FUEROS_RESOLUCIONES, cargados("fuero")), organismo: unir(ORGANISMOS, cargados("organismo")) };
+  }, [lista]);
   const seleccionada = ficha && ficha !== "nueva" ? lista.find(x => x.id === ficha) : null;
 
   async function enviar(url, method, body) {
@@ -402,11 +420,11 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
             </span>
           </button>
         ))}
-        <button type="button" onClick={() => { setEnAnalisis(true); setEnPresupuesto(false); setF(filtroVacio()); setPagina(0); }}
+        {MOSTRAR_ANALISIS && <button type="button" onClick={() => { setEnAnalisis(true); setEnPresupuesto(false); setF(filtroVacio()); setPagina(0); }}
           className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap " +
             (enAnalisis ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
           Análisis
-        </button>
+        </button>}
         {MOSTRAR_PRESUPUESTO && <button type="button" onClick={() => { setEnPresupuesto(true); setEnAnalisis(false); setF(filtroVacio()); setPagina(0); }}
           className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap " +
             (enPresupuesto ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
@@ -529,6 +547,7 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
           onEliminar={eliminar}
           onAccion={seleccionada?.hoja === "servicios" ? accionFila : null}
           obsPorClave={obsPorClave}
+          listas={listasFicha}
           onAgregarObs={agregarObs}
           onBorrarObs={borrarObs}
         />
@@ -539,7 +558,7 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
 
 // Ficha de una fila: sus campos por bloque (editables para el
 // departamento) y el historial de cambios.
-function FichaFila({ hoja, bloqueInicial, inicial, puedeEditar, puedeEliminar, onCerrar, onGuardar, onEliminar, onAccion, obsPorClave, onAgregarObs, onBorrarObs }) {
+function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, puedeEliminar, onCerrar, onGuardar, onEliminar, onAccion, obsPorClave, onAgregarObs, onBorrarObs }) {
   const def = HOJAS_IYV[hoja];
   const [d, setD] = useState(() => ({ ...(inicial?.datos || {}) }));
   const [solapa, setSolapa] = useState("datos");
@@ -605,41 +624,37 @@ function FichaFila({ hoja, bloqueInicial, inicial, puedeEditar, puedeEliminar, o
   const bloqueVisible = def.bloques.find(b => b.id === bloque) || def.bloques[0];
   const bloqueConCambios = b => !!inicial && b.campos.some(c => (d[c.k] || "") !== (inicial.datos?.[c.k] || ""));
 
-  // Un campo de la ficha (editable o de solo lectura).
+  // Pasos cerrados (por bloque y tema); todos arrancan abiertos.
+  const [cerrados, setCerrados] = useState({});
+  const pasoDe = (clave, numero, resumen) => ({
+    numero, resumen, abierto: !cerrados[clave],
+    onAlternar: () => setCerrados(c => ({ ...c, [clave]: !c[clave] })),
+  });
+
+  // Un campo de la ficha, como en los formularios de Resoluciones: una
+  // pregunta y, abajo, botones, calendario o un cuadro para escribir.
   const campoUI = campo => {
     // Las fechas estimadas, solo si es (o incluye) un servicio
     // o si ya tienen algo cargado.
     if (campo.si && !campo.si(d) && !d[campo.k]) return null;
-    const ancho = campo.largo ? "col-span-2 md:col-span-4" : "";
-    const periodo = campo.inicioReal ? <EtiquetaDemoraInicio estimado={d[campo.k]} real={d[campo.inicioReal]} /> : null;
+    if (campo.partida) return null;
+    const v = d[campo.k] || "";
+    const pregunta = preguntaDe(campo);
+    const extras = (
+      <>
+        {CON_DIAS.includes(campo.k) && <EtiquetaDias dias={diasHasta(v, hoy)} />}
+        {campo.inicioReal && <EtiquetaDemoraInicio estimado={v} real={d[campo.inicioReal]} />}
+      </>
+    );
     if (campo.atraso) {
       return (
-        <MotivosAtraso key={campo.k} label={campo.label} valor={d[campo.k]} onChange={v => set(campo.k, v)} puedeEditar={puedeEditar}
+        <MotivosAtraso key={campo.k} label={pregunta} valor={v} onChange={x => set(campo.k, x)} puedeEditar={puedeEditar}
           meses={mesesDeAtrasoIyV(d[campo.atraso.estimado], d[campo.atraso.real], hoy)} />
       );
     }
-    if (campo.clases && puedeEditar) {
-      const elegidas = clasesIyV(d[campo.k]);
-      const cambiar = x => set(campo.k, unirClasesIyV(elegidas.includes(x) ? elegidas.filter(y => y !== x) : [...elegidas, x]));
-      return (
-        <div key={campo.k} className="col-span-2">
-          <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label} <span className="font-normal text-slate-400">(uno o varios)</span></span>
-          <div className="flex flex-wrap gap-1.5">
-            {CLASES_CONTRATACION_IYV.filter(x => x !== "Bien de uso" || elegidas.includes(x)).map(x => (
-              <button key={x} type="button" onClick={() => cambiar(x)} aria-pressed={elegidas.includes(x)}
-                className={"px-3 py-1.5 rounded-md border text-xs font-medium transition-colors " +
-                  (elegidas.includes(x) ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-300 hover:border-slate-500")}>
-                {x}
-              </button>
-            ))}
-          </div>
-        </div>
-      );
-    }
-    if (campo.partida) return null;
     if (campo.historial) {
       return (
-        <div key={campo.k} className="col-span-2 md:col-span-4">
+        <div key={campo.k} className="md:col-span-2">
           <HistorialObs
             exp={inicial?.datos?.[campo.historial] || ""}
             clave={inicial ? claveObsIyV(inicial.datos, inicial.id, campo) : null}
@@ -654,64 +669,127 @@ function FichaFila({ hoja, bloqueInicial, inicial, puedeEditar, puedeEliminar, o
     // Orden de compra en un encuadre que no la lleva: leyenda (y lo que tenga cargado).
     if (campo.ordenCompra && noLlevaOrdenCompra(d[campo.ordenCompra])) {
       return (
-        <div key={campo.k} className="min-w-0">
-          <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
-          <p className={"text-sm break-words " + (d[campo.k] ? "text-slate-900" : "text-slate-400")}>{d[campo.k] || NO_LLEVA_OC}</p>
-          {d[campo.k] && <p className="text-[11px] text-slate-500 mt-0.5">{NO_LLEVA_OC}</p>}
-        </div>
+        <Campo key={campo.k} pregunta={pregunta} ayuda={v ? NO_LLEVA_OC : null}>
+          <p className={"text-base py-2 " + (v ? "text-slate-900" : "text-slate-500")}>{v || NO_LLEVA_OC}</p>
+        </Campo>
       );
     }
     if (!puedeEditar) {
       return (
-        <div key={campo.k} className={"min-w-0 " + ancho}>
-          <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
-          <p className={"text-sm text-slate-900 break-words whitespace-pre-line " + (campo.exp ? "font-mono" : "")}>{d[campo.k] || "-"}</p>
-          {CON_DIAS.includes(campo.k) && <EtiquetaDias dias={diasHasta(d[campo.k], hoy)} />}
-          {periodo}
+        <div key={campo.k} className={"min-w-0" + (campo.largo ? " md:col-span-2" : "")}>
+          <p className="text-xs font-medium text-slate-500">{pregunta}</p>
+          <p className={"mt-0.5 text-base text-slate-900 break-words whitespace-pre-line" + (campo.exp ? " font-mono" : "")}>{v || <span className="text-slate-400">Sin cargar</span>}</p>
+          {extras}
+          {campo.resolucion && <EtiquetaResolucion valor={v} />}
         </div>
+      );
+    }
+    if (campo.clases) {
+      const elegidas = clasesIyV(v);
+      const cambiar = x => set(campo.k, unirClasesIyV(elegidas.includes(x) ? elegidas.filter(y => y !== x) : [...elegidas, x]));
+      return (
+        <Campo key={campo.k} pregunta={<>{pregunta} <span className="text-sm font-normal text-slate-500">(podés elegir más de uno)</span></>} ancho>
+          <div className="flex flex-wrap gap-2">
+            {CLASES_CONTRATACION_IYV.filter(x => x !== "Bien de uso" || elegidas.includes(x)).map(x => (
+              <BotonOpcion key={x} elegido={elegidas.includes(x)} onClick={() => cambiar(x)}>{x}</BotonOpcion>
+            ))}
+          </div>
+        </Campo>
       );
     }
     if (campo.largo) {
       return (
-        <label key={campo.k} className={"block " + ancho}>
-          <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label}</span>
-          <textarea value={d[campo.k] || ""} onChange={e => set(campo.k, e.target.value)} rows={2}
-            className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800 resize-y" />
-        </label>
+        <Campo key={campo.k} pregunta={pregunta} ancho>
+          <textarea value={v} onChange={e => set(campo.k, e.target.value)} rows={3} className={CLASE_ENTRADA + " resize-y"} />
+        </Campo>
       );
     }
-    if (campo.opciones) {
+    // Fuero y organismo: de la lista del cuadro (ver listasFicha).
+    const deLista = campo.opciones || listas[campo.k];
+    if (deLista) {
+      const opciones = [...deLista, ...(v && !deLista.includes(v) ? [v] : [])];
       if (campo.resolucion) {
         return (
-          <div key={campo.k}>
-            <Campo_Select label={campo.label} value={d[campo.k] || ""} onChange={v => set(campo.k, v)}
-              opciones={["", ...campo.opciones, ...(d[campo.k] && !campo.opciones.includes(d[campo.k]) ? [d[campo.k]] : [])]} labels={{ "": "Sin definir" }} />
-            <EtiquetaResolucion valor={d[campo.k]} />
-          </div>
+          <Campo key={campo.k} pregunta={pregunta} ancho>
+            <ElegirDeLista opciones={opciones} valor={v} onChange={x => set(campo.k, x)} vacio="Sin definir" />
+          </Campo>
         );
       }
-      return <div key={campo.k}><CampoOpciones label={campo.label} value={d[campo.k] || ""} onChange={v => set(campo.k, v)} opciones={campo.opciones} /></div>;
+      // Listas largas (sectores): desplegable que se puede escribir para buscar.
+      if (deLista.length > 20) {
+        return (
+          <Campo key={campo.k} pregunta={pregunta} ayuda="Tocá para ver la lista, o escribí una parte para buscar.">
+            <CampoOpciones grande value={v} onChange={x => set(campo.k, x)} opciones={deLista} placeholder="Elegí o escribí" />
+          </Campo>
+        );
+      }
+      return (
+        <Campo key={campo.k} pregunta={pregunta} ancho>
+          <ElegirDeLista opciones={campo.opciones} valor={v} onChange={x => set(campo.k, x)} otro="Otro" />
+        </Campo>
+      );
+    }
+    // Fechas (se guardan dd/mm/aaaa): calendario con "Hoy". Si lo cargado no
+    // es una fecha, se puede escribir.
+    if (esCampoFecha(campo) && (!v || RE_FECHA.test(v.trim()))) {
+      return (
+        <Campo key={campo.k} pregunta={pregunta}>
+          <ElegirDia valor={aISO(v)} onChange={x => set(campo.k, deISO(x))} />
+          {extras}
+        </Campo>
+      );
     }
     return (
-      <label key={campo.k} className="block">
-        <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label}</span>
-        <input value={d[campo.k] || ""} onChange={e => set(campo.k, e.target.value)}
-          placeholder={campo.fecha || /inicio|vencimiento|ultimo/i.test(campo.k) ? "dd/mm/aaaa" : ""}
-          className={"w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800 " + (campo.exp ? "font-mono" : "")} />
-        {CON_DIAS.includes(campo.k) && <EtiquetaDias dias={diasHasta(d[campo.k], hoy)} />}
-        {periodo}
-      </label>
+      <Campo key={campo.k} pregunta={pregunta} ayuda={esCampoFecha(campo) ? "No es una fecha dd/mm/aaaa: borralo para elegir el día en el calendario." : null}>
+        <Entrada valor={v} onChange={x => set(campo.k, x)} mono={campo.exp} ejemplo={campo.exp ? "13-05999/2025" : null} />
+        {extras}
+      </Campo>
     );
   };
 
+  // Los pasos de un bloque: el servicio (y los de Provisiones) en uno; el
+  // vigente, la continuidad y la renovación, uno por tema.
+  const visiblesDe = b => {
+    const vacio = !!COLOR_BLOQUE[b.id] && bloqueVacioIyV(d, b.id);
+    return b.campos.filter(c => !c.partida && !(c.si && !c.si(d) && !d[c.k]) && (puedeEditar || d[c.k] || (c.historial && !vacio)));
+  };
+  const resumenDe = campos => campos.filter(c => !c.historial && !c.atraso && d[c.k]).slice(0, 4).map(c => d[c.k]).join(" · ");
+  const pasosDeBloque = (b, desde = 1) => {
+    const visibles = visiblesDe(b);
+    const grupos = COLOR_BLOQUE[b.id]
+      ? GRUPOS_BLOQUE.map(g => ({ ...g, campos: visibles.filter(c => grupoDeCampo(c.k) === g.id) })).filter(g => g.campos.length)
+      : [{ id: "todo", titulo: b.titulo, campos: visibles }];
+    return grupos.map((g, i) => (
+      <Paso key={b.id + ":" + g.id} {...pasoDe(b.id + ":" + g.id, desde + i, g.id === "obs" ? null : resumenDe(g.campos))} titulo={g.titulo}>
+        {g.campos.map(campoUI)}
+      </Paso>
+    ));
+  };
+  // Provisiones: todos los bloques, numerados de corrido.
+  let numero = 1;
+  const pasosSinBloques = () => def.bloques.flatMap(b => { const p = pasosDeBloque(b, numero); numero += p.length; return p; });
+
+  const textoBoton = "px-4 py-2.5 rounded-lg text-sm font-medium";
+
   return (
-    <div className="fixed inset-0 z-40 bg-slate-900/40 flex items-start justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl my-8">
-        <div className="px-6 pt-5 border-b border-slate-100">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-slate-900/50" onClick={guardando ? undefined : onCerrar} />
+      {/* Alto fijo: no salta al cambiar de solapa o de bloque. */}
+      <div className="relative bg-white rounded-xl shadow-2xl w-full max-w-4xl h-[min(92vh,860px)] flex flex-col overflow-hidden">
+        <div className="px-6 pt-4 border-b border-slate-200">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2 className="text-base font-semibold text-slate-900 font-mono break-words">{titulo}</h2>
-              <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{[d.grupo, d.organismo, d.objeto].filter(Boolean).join(" · ") || def.etiqueta}</p>
+              <h2 className="text-base font-semibold text-slate-900">
+                {inicial ? <>Expediente <span className="font-mono">{titulo}</span></> : titulo}
+              </h2>
+              <p className="text-xs text-slate-500 truncate" title={d.objeto || ""}>{[d.grupo, d.organismo, d.objeto].filter(Boolean).join(" · ") || def.etiqueta}</p>
+              {inicial && (
+                <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                  {[d.tipoServicio, d.agente && "Agente " + d.agente, d.estado].filter(Boolean).map(t => (
+                    <span key={t} className="text-[11px] font-medium px-2 py-0.5 rounded-full border border-slate-200 bg-slate-50 text-slate-700">{t}</span>
+                  ))}
+                </div>
+              )}
             </div>
             <div className="flex items-center gap-1 shrink-0">
               {inicial && puedeEliminar && (
@@ -720,29 +798,32 @@ function FichaFila({ hoja, bloqueInicial, inicial, puedeEditar, puedeEliminar, o
               <button onClick={onCerrar} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500"><X size={18} /></button>
             </div>
           </div>
-          {inicial && (
-            <div className="flex items-center gap-1 mt-3">
-              {[{ id: "datos", etiqueta: "Datos" }, { id: "historial", etiqueta: "Historial (" + historial.length + ")" }].map(t => (
-                <button key={t.id} type="button" onClick={() => setSolapa(t.id)}
-                  className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors " +
-                    (solapa === t.id ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
-                  {t.etiqueta}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex items-center gap-1 mt-3">
+            {[{ id: "datos", etiqueta: "Carga de datos" }, inicial && { id: "historial", etiqueta: "Historial de cambios (" + historial.length + ")" }].filter(Boolean).map(t => (
+              <button key={t.id} type="button" onClick={() => setSolapa(t.id)}
+                className={"px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors " +
+                  (solapa === t.id ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
+                {t.etiqueta}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="px-6 py-5 space-y-6">
-          {solapa === "datos" ? (conBloques ? (
-            <div className="space-y-4">
-              <NavBloques bloques={def.bloques} elegido={bloqueVisible.id} onElegir={setBloque} d={d} conCambios={bloqueConCambios} />
-              <BloqueFicha bloque={bloqueVisible} d={d} puedeEditar={puedeEditar} hoy={hoy} campoUI={campoUI} />
-            </div>
-          ) : def.bloques.map(b => (
-            <Seccion key={b.id} titulo={b.titulo}>{b.campos.map(campoUI)}</Seccion>
-          ))) : (
-            historial.length === 0 ? <p className="text-sm text-slate-500">Sin cambios registrados.</p> : (
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {solapa === "datos" ? (
+            <>
+              {puedeEditar && <p className="text-sm text-slate-600">Completá lo que sepas; lo demás se puede cargar después. Tocá cada paso para abrirlo o cerrarlo.</p>}
+              {conBloques ? (
+                <>
+                  <NavBloques bloques={def.bloques} elegido={bloqueVisible.id} onElegir={setBloque} d={d} conCambios={bloqueConCambios} />
+                  <ResumenBloque bloque={bloqueVisible} d={d} puedeEditar={puedeEditar} hoy={hoy} />
+                  {pasosDeBloque(bloqueVisible)}
+                </>
+              ) : pasosSinBloques()}
+            </>
+          ) : historial.length === 0 ? <p className="text-sm text-slate-500">Todavía no hay cambios registrados.</p> : (
+            <section className="space-y-3">
+              <h3 className="text-base font-semibold text-slate-900">Lo que cambió en esta fila ({historial.length})</h3>
               <ol className="relative border-l border-slate-200 ml-1.5 space-y-4">
                 {historial.map(m => (
                   <li key={m.id} className="pl-5 relative">
@@ -759,64 +840,60 @@ function FichaFila({ hoja, bloqueInicial, inicial, puedeEditar, puedeEliminar, o
                   </li>
                 ))}
               </ol>
-            )
+            </section>
           )}
         </div>
 
-        <div className="sticky bottom-0 bg-white rounded-b-xl">
-                {confirmar && (
-          <div className={"mx-6 mt-3 flex items-center justify-between gap-3 rounded-md px-3 py-2 border " +
+        {confirmar && (
+          <div className={"mx-6 mb-3 flex items-center justify-between gap-3 rounded-lg px-4 py-3 border " +
             (confirmar === "eliminar" ? "bg-red-50 border-red-200" : "bg-sky-50 border-sky-200")}>
-            <p className={"text-xs " + (confirmar === "eliminar" ? "text-red-800" : "text-sky-900")}>{textoConfirmar}</p>
+            <p className={"text-sm " + (confirmar === "eliminar" ? "text-red-800" : "text-sky-900")}>{textoConfirmar}</p>
             <div className="flex gap-2 shrink-0">
-              <button onClick={() => setConfirmar(null)} disabled={guardando} className="px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium">
+              <button onClick={() => setConfirmar(null)} disabled={guardando} className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-sm font-medium">
                 {typeof confirmar === "object" ? "No" : "Cancelar"}
               </button>
               <button disabled={guardando}
                 onClick={() => (confirmar === "eliminar" ? correr(onEliminar)
                   : confirmar === "archivar" ? hacer({ accion: "archivarVigente" })
                     : hacer({ accion: "subirBloque", desde: confirmar.desde, hacia: confirmar.hacia, adjudicatario: adjudicatarioArchivado }))}
-                className={"px-3 py-1.5 rounded-md text-white text-xs font-medium disabled:opacity-50 " +
-                  (confirmar === "eliminar" ? "bg-red-600 hover:bg-red-700" : "bg-slate-900 hover:bg-slate-800")}>
-                {guardando ? "..." : confirmar === "eliminar" ? "Eliminar" : confirmar === "archivar" ? "Archivar vigente" : "Sí, pasar"}
+                className={"px-3 py-2 rounded-lg text-white text-sm font-semibold disabled:opacity-50 " +
+                  (confirmar === "eliminar" ? "bg-red-700 hover:bg-red-800" : "bg-slate-900 hover:bg-slate-800")}>
+                {guardando ? "..." : confirmar === "eliminar" ? "Eliminar definitivamente" : confirmar === "archivar" ? "Archivar vigente" : "Sí, pasar"}
               </button>
             </div>
           </div>
         )}
-        {error && <p className="mx-6 mt-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">{error}</p>}
 
-        {solapa === "datos" && (
-          <div className="px-6 py-4 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap">
-            <div>
-              {inicial && puedeEditar && onAccion && (
-                <div className="flex items-center gap-2 flex-wrap">
-                  {!bloqueVacioIyV(inicial.datos, "vigente") && (
-                    <button onClick={() => pedir("archivar")} disabled={guardando}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50">
-                      <Archive size={13} /> Archivar vigente
-                    </button>
-                  )}
-                  {subida && (
-                    <button onClick={() => pedir(subida)} disabled={guardando}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50">
-                      <ArrowUp size={13} /> Pasar {TITULO_BLOQUE_IYV[subida.desde]} a {TITULO_BLOQUE_IYV[subida.hacia]}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={onCerrar} disabled={guardando} className="px-3 py-2 rounded-md border border-slate-300 bg-white text-xs font-medium hover:bg-slate-50">
-                {puedeEditar ? "Cancelar" : "Cerrar"}
-              </button>
-              {puedeEditar && (
-                <button onClick={guardar} disabled={guardando} className="px-4 py-2 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-50">
-                  {guardando ? "Guardando..." : inicial ? "Guardar cambios" : "Cargar fila"}
-                </button>
-              )}
-            </div>
+        <div className="px-6 py-3 border-t border-slate-200 bg-slate-50/60 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            {solapa === "datos" && inicial && puedeEditar && onAccion && (
+              <>
+                {!bloqueVacioIyV(inicial.datos, "vigente") && (
+                  <button onClick={() => pedir("archivar")} disabled={guardando}
+                    className={"flex items-center gap-1.5 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 " + textoBoton}>
+                    <Archive size={15} /> Archivar vigente
+                  </button>
+                )}
+                {subida && (
+                  <button onClick={() => pedir(subida)} disabled={guardando}
+                    className={"flex items-center gap-1.5 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 " + textoBoton}>
+                    <ArrowUp size={15} /> Pasar {TITULO_BLOQUE_IYV[subida.desde]} a {TITULO_BLOQUE_IYV[subida.hacia]}
+                  </button>
+                )}
+              </>
+            )}
+            {error && <p className="text-sm font-medium text-red-700">{error}</p>}
           </div>
-        )}
+          <div className="flex items-center gap-2">
+            <button onClick={onCerrar} disabled={guardando} className={"border border-slate-300 bg-white hover:bg-slate-50 " + textoBoton}>
+              {puedeEditar ? "Cancelar sin guardar" : "Cerrar"}
+            </button>
+            {puedeEditar && (
+              <button onClick={guardar} disabled={guardando} className="px-5 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-50">
+                {guardando ? "Guardando..." : inicial ? "Guardar cambios" : "Cargar fila"}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -828,7 +905,6 @@ function FichaFila({ hoja, bloqueInicial, inicial, puedeEditar, puedeEliminar, o
 // tiene cambios sin guardar.
 const PUNTO_BLOQUE = { vigente: "bg-emerald-500", continuidad: "bg-amber-500", renovacion: "bg-sky-500" };
 const fondoBloque = id => (COLOR_BLOQUE[id] || "").split(" ").filter(c => c.startsWith("bg-")).join(" ");
-const bordeBloque = id => (COLOR_BLOQUE[id] || "border-slate-200").split(" ").filter(c => c.startsWith("border")).join(" ");
 
 function NavBloques({ bloques, elegido, onElegir, d, conCambios }) {
   return (
@@ -841,14 +917,14 @@ function NavBloques({ bloques, elegido, onElegir, d, conCambios }) {
         const sub = deContratacion ? (exp || (vacio ? "Vacío" : "Sin N° de expediente")) : [d.tipoServicio, d.agente].filter(Boolean).join(" · ") || "Datos generales";
         return (
           <button key={b.id} type="button" onClick={() => onElegir(b.id)} aria-pressed={activo}
-            className={"text-left rounded-lg border px-3 py-2 transition-colors " +
+            className={"text-left rounded-xl border px-3.5 py-2.5 transition-colors " +
               (activo ? "ring-2 ring-slate-900 border-transparent " + (fondoBloque(b.id) || "bg-slate-50") : "bg-white border-slate-200 hover:border-slate-400")}>
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-              <span className={"w-2 h-2 rounded-full shrink-0 " + (PUNTO_BLOQUE[b.id] || "bg-slate-400")} />
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
+              <span className={"w-2.5 h-2.5 rounded-full shrink-0 " + (PUNTO_BLOQUE[b.id] || "bg-slate-400")} />
               {b.titulo}
               {conCambios(b) && <span className="ml-auto text-[10px] font-medium text-amber-700" title="Tiene cambios sin guardar">● sin guardar</span>}
             </span>
-            <span className={"block mt-0.5 text-xs truncate " + (vacio ? "text-slate-400 italic" : exp ? "text-slate-700 font-mono" : "text-slate-600")}>{sub}</span>
+            <span className={"block mt-0.5 text-sm truncate " + (vacio ? "text-slate-400 italic" : exp ? "text-slate-700 font-mono" : "text-slate-600")}>{sub}</span>
           </button>
         );
       })}
@@ -859,63 +935,60 @@ function NavBloques({ bloques, elegido, onElegir, d, conCambios }) {
 // Los campos de vigente, continuidad y renovación, agrupados por tema (la
 // clave sin el prefijo "c" / "r" del bloque).
 const GRUPOS_BLOQUE = [
-  { id: "contratacion", titulo: "Contratación" },
+  { id: "contratacion", titulo: "La contratación" },
   { id: "plazos", titulo: "Plazos", claves: ["inicio", "vencimiento", "inicioEstimado", "vencimientoEstimado", "motivosAtraso", "prorrogaMeses", "caratularRenovacion", "caratularProrroga"] },
-  { id: "tramite", titulo: "Trámite", claves: ["ultimoMov", "sector", "estadoConvocatoria", "resolucion", "frenadoDonde", "frenadoDesde"] },
-  { id: "obs", claves: ["observaciones"] },
+  { id: "tramite", titulo: "Dónde está y cómo sigue", claves: ["ultimoMov", "sector", "estadoConvocatoria", "resolucion", "frenadoDonde", "frenadoDesde"] },
+  { id: "obs", titulo: "Observaciones", claves: ["observaciones"] },
 ];
 const conceptoDeClave = k => { const x = k.replace(/^[cr](?=[A-Z])/, ""); return x[0].toLowerCase() + x.slice(1); };
 const grupoDeCampo = k => (GRUPOS_BLOQUE.find(g => g.claves?.includes(conceptoDeClave(k))) || GRUPOS_BLOQUE[0]).id;
 
-// Un bloque de la ficha: arriba un resumen (N°, sector, estado,
-// resolución, vencimiento) y abajo sus campos por tema. Solo lectura: sin
-// los campos vacíos.
-function BloqueFicha({ bloque, d, puedeEditar, hoy, campoUI }) {
-  const deContratacion = !!COLOR_BLOQUE[bloque.id];
-  const vacio = deContratacion && bloqueVacioIyV(d, bloque.id);
-  const visibles = bloque.campos.filter(c => !c.partida && !(c.si && !c.si(d) && !d[c.k]) && (puedeEditar || d[c.k] || (c.historial && !vacio)));
-  if (!deContratacion) {
-    return (
-      <div className="rounded-lg border border-slate-200 p-4">
-        <Seccion titulo={bloque.titulo}>{visibles.map(campoUI)}</Seccion>
-      </div>
-    );
-  }
+// La pregunta de cada campo (por concepto); si no tiene, su etiqueta.
+const PREGUNTAS = {
+  exp: "N° de expediente", clase: "¿Qué es?", tipoServicio: "¿Es de Informática o de Varios?", agente: "Agente asignado",
+  grupo: "Grupo (código)", contratacion: "¿Cómo se contrata?", inicio: "¿Qué día empieza?", vencimiento: "¿Qué día vence?",
+  inicioEstimado: "¿Qué día se estima que empieza?", vencimientoEstimado: "¿Qué día se estima que vence?",
+  ultimoMov: "¿Qué día fue el último movimiento?", sector: "¿En qué sector está ahora?",
+  estadoConvocatoria: "¿En qué estado está la convocatoria?", resolucion: "¿Cómo resolvió la convocatoria?",
+  frenadoDonde: "¿Dónde está demorado?", frenadoDesde: "¿Desde qué día está demorado?", estado: "¿Se sigue tramitando?",
+};
+const preguntaDe = campo => PREGUNTAS[conceptoDeClave(campo.k)] || campo.label;
+
+// Fechas: se guardan dd/mm/aaaa; el calendario usa aaaa-mm-dd.
+const RE_FECHA = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
+const esCampoFecha = campo => !!campo.fecha || /^(inicio|vencimiento|inicioEstimado|vencimientoEstimado|ultimoMov|frenadoDesde)$/.test(conceptoDeClave(campo.k));
+function aISO(v) {
+  const m = RE_FECHA.exec(String(v || "").trim());
+  return m ? m[3] + "-" + m[2].padStart(2, "0") + "-" + m[1].padStart(2, "0") : "";
+}
+const deISO = iso => (iso ? iso.split("-").reverse().join("/") : "");
+
+// Arriba del bloque: N°, sector, estado, resolución y vencimiento.
+function ResumenBloque({ bloque, d, puedeEditar, hoy }) {
+  if (!COLOR_BLOQUE[bloque.id]) return null;
+  const vacio = bloqueVacioIyV(d, bloque.id);
   const dato = concepto => datoBloqueIyV(d, bloque.id, concepto);
   const exp = expDeBloqueIyV(d, bloque.id);
   const tramite = [dato("sector"), dato("estadoConvocatoria")].filter(Boolean).join(" · ");
   const venc = dato("vencimiento");
   return (
-    <div className={"rounded-lg border " + bordeBloque(bloque.id)}>
-      <div className={"px-4 py-3 rounded-t-lg border-b flex flex-wrap items-center gap-x-4 gap-y-1.5 " + COLOR_BLOQUE[bloque.id]}>
-        <span className="text-sm font-semibold">{bloque.titulo}</span>
-        <span className={"text-sm " + (exp ? "font-mono" : "italic opacity-70")}>{exp || (vacio ? "Sin datos cargados" : "Sin N° de expediente")}</span>
-        {tramite && <span className="text-xs">{tramite}</span>}
+    <div className={"rounded-xl border px-4 py-3 " + COLOR_BLOQUE[bloque.id]}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        <span className="text-base font-semibold">{bloque.titulo}</span>
+        <span className={"text-base " + (exp ? "font-mono" : "italic opacity-70")}>{exp || (vacio ? "Sin datos cargados" : "Sin N° de expediente")}</span>
+        {tramite && <span className="text-sm">{tramite}</span>}
         {dato("resolucion") && <span className="[&>span]:mt-0"><EtiquetaResolucion valor={dato("resolucion")} /></span>}
         {venc && (
-          <span className="ml-auto flex items-center gap-1.5 text-xs">
+          <span className="ml-auto flex items-center gap-1.5 text-sm">
             Vence {venc}<span className="[&>span]:mt-0"><EtiquetaDias dias={diasHasta(venc, hoy)} /></span>
           </span>
         )}
       </div>
-      <div className="p-4 space-y-5">
-        {vacio && (
-          <p className="text-xs text-slate-500">
-            {puedeEditar ? "Este bloque está vacío: completá los campos para cargarlo." : "Este bloque no tiene datos cargados."}
-          </p>
-        )}
-        {GRUPOS_BLOQUE.map(g => {
-          const campos = visibles.filter(c => grupoDeCampo(c.k) === g.id);
-          if (!campos.length) return null;
-          if (!g.titulo) return <div key={g.id}>{campos.map(campoUI)}</div>;
-          return (
-            <section key={g.id} className="space-y-2.5">
-              <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-100 pb-1">{g.titulo}</h4>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{campos.map(campoUI)}</div>
-            </section>
-          );
-        })}
-      </div>
+      {vacio && (
+        <p className="mt-1 text-sm opacity-80">
+          {puedeEditar ? "Este bloque está vacío: completá los pasos para cargarlo." : "Este bloque no tiene datos cargados."}
+        </p>
+      )}
     </div>
   );
 }
@@ -938,19 +1011,19 @@ function HistorialObs({ exp, clave, expCambiado, lista, puedeEditar, puedeElimin
   }
 
   return (
-    <div className="bg-white/70 border border-slate-200 rounded-md p-3 space-y-2.5">
-      <p className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
-        <MessageSquare size={13} /> Observaciones {exp ? <>del <span className="font-mono">{exp}</span></> : <span className="text-slate-400">(este bloque todavía no tiene N° de expediente)</span>}
+    <div className="space-y-3">
+      <p className="text-sm font-medium text-slate-800 flex flex-wrap items-center gap-1.5">
+        <MessageSquare size={15} /> Observaciones {exp ? <>del <span className="font-mono">{exp}</span></> : <span className="text-slate-400">(este bloque todavía no tiene N° de expediente)</span>}
         <span className="text-slate-400">· {lista.length}</span>
       </p>
       {!clave ? (
-        <p className="text-xs text-slate-500">Cargá la fila para agregar observaciones.</p>
+        <p className="text-sm text-slate-500">Cargá la fila para agregar observaciones.</p>
       ) : (
         <>
           {ordenadas.length > 0 && (
             <ol className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
               {ordenadas.map(o => (
-                <li key={o.id} className="text-sm bg-slate-50 border border-slate-100 rounded-md px-3 py-2">
+                <li key={o.id} className="text-sm bg-slate-50 border border-slate-100 rounded-lg px-3 py-2">
                   <div className="flex items-center gap-2 text-[11px] text-slate-500">
                     <span className="font-medium text-slate-700">{fmtFecha(String(o.fecha).slice(0, 10))}</span>
                     <span>{o.usuario}</span>
@@ -965,10 +1038,10 @@ function HistorialObs({ exp, clave, expCambiado, lista, puedeEditar, puedeElimin
           )}
           {puedeEditar && (
             <div className="flex items-start gap-2">
-              <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={2} placeholder={"Nueva observación" + (exp ? " del " + exp : "") + "..."}
-                className="flex-1 text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800 resize-y bg-white" />
+              <textarea value={texto} onChange={e => setTexto(e.target.value)} rows={3} placeholder={"Escribí acá una observación nueva" + (exp ? " del " + exp : "") + ". Queda anotada con la fecha y tu nombre."}
+                className={CLASE_ENTRADA + " flex-1 resize-y"} />
               <button type="button" onClick={agregar} disabled={enviando || !texto.trim()}
-                className="px-3 py-2 rounded-md bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 disabled:opacity-40">
+                className="px-4 py-2.5 rounded-lg bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 disabled:opacity-40">
                 {enviando ? "..." : "Agregar"}
               </button>
             </div>
