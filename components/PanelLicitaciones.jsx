@@ -11,7 +11,7 @@ import { EMAIL_JEFA_SUBDIRECCION, fechaISO } from "@/lib/resoluciones";
 import {
   SLUG_LICITACIONES, JURISDICCIONES_LICITACIONES as JURISDICCIONES_BASE, RUBROS_LICITACIONES as RUBROS_BASE, ENCUADRES_LICITACIONES as ENCUADRES_BASE,
   SECTORES_LICITACIONES as SECTORES_BASE, FILTRO_BIENES_DE_USO, esBienDeUso, anioExpediente,
-  PARTIDAS_INCISO_4, NO_ES_BIEN_DE_USO, partidaDe, partidaSegunRubro, etiquetaPartida, esAnticipo,
+  PARTIDAS_INCISO_4, NO_ES_BIEN_DE_USO, partidaDe, etiquetaPartida,
   RESULTADOS_LICITACION as RESULTADOS_BASE, FILTRO_CUALQUIER_RESULTADO,
   ESTADOS_INTERNOS_LICITACIONES as ESTADOS_INTERNOS_BASE, ESTADOS_CONVOCATORIA_LICITACIONES as ESTADOS_CONVOCATORIA_BASE,
   AGENTES_LICITACIONES as AGENTES_BASE, AGENTE_POR_JURISDICCION,
@@ -144,9 +144,7 @@ export function FormularioLicitacion({ inicial, esJefa, onCerrar, onGuardar, onE
   const historial = [...(inicial?.movimientos || [])].reverse();
   const dias = inicial ? diasEnSectorLicitacion(inicial) : null;
   const sugerido = agentePorJurisdiccion(f.jurisdiccion);
-  const partidas = [...Object.keys(PARTIDAS_INCISO_4), NO_ES_BIEN_DE_USO];
   const textoOC = noLlevaOrdenCompra(f.encuadre) && !f.ordenCompra ? NO_LLEVA_OC : f.ordenCompra;
-  const textoPartida = etiquetaPartida(partidaDe(f)) + (f.partida ? "" : " (según el rubro)");
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
@@ -243,7 +241,6 @@ export function FormularioLicitacion({ inicial, esJefa, onCerrar, onGuardar, onE
                 <DatoFicha label="Organismo" valor={f.organismo} />
                 <DatoFicha label="Domicilio" valor={f.domicilio} />
                 <DatoFicha label="Rubro" valor={f.rubro} />
-                <DatoFicha label="Partida (Inciso 4)" valor={textoPartida} />
                 <DatoFicha label="Encuadre" valor={f.encuadre} />
                 <DatoFicha label="Orden de compra" valor={textoOC} />
                 <DatoFicha label="Monto" valor={f.monto} />
@@ -299,10 +296,6 @@ export function FormularioLicitacion({ inicial, esJefa, onCerrar, onGuardar, onE
                 </Campo>
                 <Campo pregunta="¿De qué rubro es?" ancho>
                   <ElegirDeLista opciones={RUBROS_LICITACIONES} valor={f.rubro} onChange={v => set("rubro", v)} otro="Otro rubro" />
-                </Campo>
-                <Campo pregunta="Partida (Inciso 4 · bienes de uso)" ayuda={esAnticipo(f) ? "Es un anticipo de fondos: no cuenta como bien de uso." : ""} ancho>
-                  <ElegirDeLista opciones={partidas} valor={f.partida} onChange={v => set("partida", v)} etiqueta={etiquetaPartida}
-                    vacio={"Según el rubro (" + etiquetaPartida(partidaSegunRubro(f.rubro)) + ")"} />
                 </Campo>
                 <Campo pregunta="¿Cuál es el encuadre?" ancho>
                   <ElegirDeLista opciones={ENCUADRES_LICITACIONES} valor={f.encuadre} onChange={v => set("encuadre", v)} otro="Otro encuadre" />
@@ -505,7 +498,6 @@ function InfoLicitacion({ e, historial, irA, motivoResoluciones }) {
         <Dato label="Organismo">{e.organismo}</Dato>
         <Dato label="Domicilio">{e.domicilio}</Dato>
         <Dato label="Rubro">{e.rubro}</Dato>
-        <Dato label="Partida (Inciso 4)">{etiquetaPartida(partidaDe(e)) + (e.partida ? "" : " (según el rubro)")}</Dato>
         <Dato label="Encuadre">{e.encuadre}</Dato>
         <Dato label="Orden de compra">{noLlevaOrdenCompra(e.encuadre) && !e.ordenCompra ? NO_LLEVA_OC : e.ordenCompra}</Dato>
         <Dato label="Monto">{e.monto}</Dato>
@@ -634,12 +626,12 @@ function exportarExcel(filas, solapa, resoluciones, contrataciones, actas = {}, 
   const maxActas = Math.max(0, ...filas.map(e => actas[e.id]?.length || 0));
   const columnasActas = Array.from({ length: maxActas }, (_, i) => "ACTA DE APERTURA" + (maxActas > 1 ? " " + (i + 1) : ""));
   const datos = [
-    ["EXP", "JURISDICCION", "ORGANISMO", "DOMICILIO", "RUBRO", "PARTIDA (INCISO 4)", "OBJETO", "MONTO", "PLAZO DE EJECUCION (DH)", "ENCUADRE",
+    ["EXP", "JURISDICCION", "ORGANISMO", "DOMICILIO", "RUBRO", "OBJETO", "MONTO", "PLAZO DE EJECUCION (DH)", "ENCUADRE",
       "ULTIMO MOVIMIENTO", "DIAS EN EL SECTOR", "SECTOR", "ESTADO INTERNO", "ESTADO CONVOCATORIA", "RESOLUCION CONV.", "MOTIVO", "DETALLE DEL MOTIVO", "DEMORADO EN", "DEMORADO DESDE", "ORDEN DE COMPRA", "OBSERVACIONES", "AGENTE",
       "PASE A LA FIRMA", "PRIORITARIO", "TIPO DE RESOLUCION (EN RESOLUCIONES)", "N° DE CONTRATACION (RESOLUCIONES)",
       "FRACASOS / DESIERTAS / REVOCADAS / PARCIALES", "DONDE FIGURA", ...columnasActas],
     ...filas.map(e => [
-      e.exp, e.jurisdiccion || "", e.organismo || "", e.domicilio || "", e.rubro || "", etiquetaPartida(partidaDe(e)), e.objeto, e.monto || "", e.plazoEjecucion || "",
+      e.exp, e.jurisdiccion || "", e.organismo || "", e.domicilio || "", e.rubro || "", e.objeto, e.monto || "", e.plazoEjecucion || "",
       e.encuadre || "", fecha(e.fechaUltimoMov), diasEnSectorLicitacion(e) ?? "", e.sector || "", e.estadoInterno || "",
       e.estadoConvocatoria || "", e.resolucionConv || "", e.motivoResolucion || "", e.motivoDetalle || "", e.frenadoDonde || "", e.frenadoDesde ? fecha(e.frenadoDesde) : "", noLlevaOrdenCompra(e.encuadre) ? NO_LLEVA_OC : e.ordenCompra || "", [e.observaciones, resultados?.[e.id]?.deResoluciones].filter(Boolean).join(" // "), e.agente || "", e.paseFirma ? fecha(e.paseFirma) : "",
       e.enPlanObras ? "SI (PLAN DE OBRAS)" : e.prioritario ? "SI" : "",
@@ -657,7 +649,7 @@ function exportarExcel(filas, solapa, resoluciones, contrataciones, actas = {}, 
     const celda = ws[XLSX.utils.encode_cell({ r: i + 1, c: primeraActa + j })];
     if (url && celda) celda.l = { Target: url, Tooltip: "Acta de apertura " + actas[filas[i].id][j] };
   }));
-  ws["!cols"] = [16, 30, 30, 30, 16, 26, 50, 18, 16, 14, 12, 8, 14, 12, 22, 18, 36, 40, 24, 12, 50, 10, 12, 12, 60, 30, 30, 80, ...columnasActas.map(() => 60)].map(wch => ({ wch }));
+  ws["!cols"] = [16, 30, 30, 30, 16, 50, 18, 16, 14, 12, 8, 14, 12, 22, 18, 36, 40, 24, 12, 50, 10, 12, 12, 60, 30, 30, 80, ...columnasActas.map(() => 60)].map(wch => ({ wch }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Licitaciones");
   XLSX.writeFile(wb, "licitaciones-" + (solapa === "general" ? "" : solapa + "-") + hoyLocalISO() + ".xlsx");
@@ -874,11 +866,6 @@ export default function PanelLicitaciones({ sesion, mostrarToast, solapaInicial 
       celda: e => (
         <td className="py-2.5 px-3 whitespace-nowrap">
           {e.rubro || "-"}
-          {esBienDeUso(e) && (
-            <span title={etiquetaPartida(partidaDe(e))} className="block mt-1 w-fit text-[10px] font-semibold px-1.5 py-0.5 rounded border border-emerald-300 bg-emerald-50 text-emerald-800">
-              {partidaDe(e)} · Bien de uso
-            </span>
-          )}
         </td>
       ) },
     { t: "Objeto", w: "w-[240px]",
