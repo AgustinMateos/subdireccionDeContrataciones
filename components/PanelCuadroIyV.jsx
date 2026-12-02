@@ -725,7 +725,8 @@ function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, pue
       }
       return (
         <Campo key={campo.k} pregunta={pregunta} ancho>
-          <ElegirDeLista opciones={campo.opciones} valor={v} onChange={x => set(campo.k, x)} otro="Otro" />
+          {/* Informática o Varios: solo esas dos, sin "Otro". */}
+          <ElegirDeLista opciones={campo.opciones} valor={v} onChange={x => set(campo.k, x)} otro={SIN_OTRO.includes(campo.k) ? undefined : "Otro"} />
         </Campo>
       );
     }
@@ -942,6 +943,9 @@ const GRUPOS_BLOQUE = [
 ];
 const conceptoDeClave = k => { const x = k.replace(/^[cr](?=[A-Z])/, ""); return x[0].toLowerCase() + x.slice(1); };
 const grupoDeCampo = k => (GRUPOS_BLOQUE.find(g => g.claves?.includes(conceptoDeClave(k))) || GRUPOS_BLOQUE[0]).id;
+
+// Campos que se eligen solo de su lista (sin el botón "Otro").
+const SIN_OTRO = ["tipoServicio"];
 
 // La pregunta de cada campo (por concepto); si no tiene, su etiqueta.
 const PREGUNTAS = {
