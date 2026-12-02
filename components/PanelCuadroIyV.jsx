@@ -602,6 +602,132 @@ function FichaFila({ hoja, inicial, puedeEditar, puedeEliminar, onCerrar, onGuar
 
   const titulo = inicial ? (d.exp || d.rExp || d.cExp || "Sin N° de expediente") : "Cargar fila en " + def.etiqueta;
 
+  // Servicios y Antecedentes: un bloque a la vez (servicio, vigente,
+  // continuidad, renovación), elegido en la barra de arriba.
+  const conBloques = def.bloques.some(b => COLOR_BLOQUE[b.id]);
+  const [bloque, setBloque] = useState(def.bloques[0].id);
+  const bloqueVisible = def.bloques.find(b => b.id === bloque) || def.bloques[0];
+  const bloqueConCambios = b => !!inicial && b.campos.some(c => (d[c.k] || "") !== (inicial.datos?.[c.k] || ""));
+
+  // Un campo de la ficha (editable o de solo lectura).
+  const campoUI = campo => {
+    // Las fechas estimadas, solo si es (o incluye) un servicio
+    // o si ya tienen algo cargado.
+    if (campo.si && !campo.si(d) && !d[campo.k]) return null;
+    const ancho = campo.largo ? "col-span-2 md:col-span-4" : "";
+    const periodo = campo.inicioReal ? <EtiquetaDemoraInicio estimado={d[campo.k]} real={d[campo.inicioReal]} /> : null;
+    if (campo.atraso) {
+      return (
+        <MotivosAtraso key={campo.k} label={campo.label} valor={d[campo.k]} onChange={v => set(campo.k, v)} puedeEditar={puedeEditar}
+          meses={mesesDeAtrasoIyV(d[campo.atraso.estimado], d[campo.atraso.real], hoy)} />
+      );
+    }
+    if (campo.clases && puedeEditar) {
+      const elegidas = clasesIyV(d[campo.k]);
+      const cambiar = x => set(campo.k, unirClasesIyV(elegidas.includes(x) ? elegidas.filter(y => y !== x) : [...elegidas, x]));
+      return (
+        <div key={campo.k} className="col-span-2">
+          <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label} <span className="font-normal text-slate-400">(uno o varios)</span></span>
+          <div className="flex flex-wrap gap-1.5">
+            {CLASES_CONTRATACION_IYV.map(x => (
+              <button key={x} type="button" onClick={() => cambiar(x)} aria-pressed={elegidas.includes(x)}
+                className={"px-3 py-1.5 rounded-md border text-xs font-medium transition-colors " +
+                  (elegidas.includes(x) ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-300 hover:border-slate-500")}>
+                {x}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+    if (campo.partida) {
+      const segun = "Según el objeto: " + etiquetaPartida(partidaSegunObjetoIyV(d.objeto));
+      const nota = esAnticipoIyV(d) ? "Anticipo de fondos: nunca cuenta como bien de uso." : null;
+      if (!puedeEditar) {
+        return (
+          <div key={campo.k} className="col-span-2 min-w-0">
+            <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
+            <p className="text-sm text-slate-900">{etiquetaPartida(partidaIyV(d)) + (d.partida ? "" : " (según el objeto)")}</p>
+            {nota && <p className="text-[11px] text-slate-500 mt-0.5">{nota}</p>}
+          </div>
+        );
+      }
+      return (
+        <div key={campo.k} className="col-span-2">
+          <Campo_Select label="Partida (Inciso 4 · bienes de uso)" value={d.partida || ""} onChange={v => set("partida", v)}
+            opciones={["", ...Object.keys(PARTIDAS_INCISO_4), NO_ES_BIEN_DE_USO]}
+            labels={{ "": segun, ...Object.fromEntries([...Object.keys(PARTIDAS_INCISO_4), NO_ES_BIEN_DE_USO].map(p => [p, etiquetaPartida(p)])) }} />
+          {nota && <p className="text-[11px] text-slate-500 mt-1">{nota}</p>}
+        </div>
+      );
+    }
+    if (campo.historial) {
+      return (
+        <div key={campo.k} className="col-span-2 md:col-span-4">
+          <HistorialObs
+            exp={inicial?.datos?.[campo.historial] || ""}
+            clave={inicial ? claveObsIyV(inicial.datos, inicial.id, campo) : null}
+            expCambiado={!!inicial && (d[campo.historial] || "") !== (inicial.datos?.[campo.historial] || "")}
+            lista={inicial ? obsPorClave.get(claveObsIyV(inicial.datos, inicial.id, campo)) || [] : []}
+            puedeEditar={puedeEditar} puedeEliminar={puedeEliminar}
+            onAgregar={onAgregarObs} onBorrar={onBorrarObs}
+          />
+        </div>
+      );
+    }
+    // Orden de compra en un encuadre que no la lleva: leyenda (y lo que tenga cargado).
+    if (campo.ordenCompra && noLlevaOrdenCompra(d[campo.ordenCompra])) {
+      return (
+        <div key={campo.k} className="min-w-0">
+          <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
+          <p className={"text-sm break-words " + (d[campo.k] ? "text-slate-900" : "text-slate-400")}>{d[campo.k] || NO_LLEVA_OC}</p>
+          {d[campo.k] && <p className="text-[11px] text-slate-500 mt-0.5">{NO_LLEVA_OC}</p>}
+        </div>
+      );
+    }
+    if (!puedeEditar) {
+      return (
+        <div key={campo.k} className={"min-w-0 " + ancho}>
+          <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
+          <p className={"text-sm text-slate-900 break-words whitespace-pre-line " + (campo.exp ? "font-mono" : "")}>{d[campo.k] || "-"}</p>
+          {CON_DIAS.includes(campo.k) && <EtiquetaDias dias={diasHasta(d[campo.k], hoy)} />}
+          {periodo}
+        </div>
+      );
+    }
+    if (campo.largo) {
+      return (
+        <label key={campo.k} className={"block " + ancho}>
+          <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label}</span>
+          <textarea value={d[campo.k] || ""} onChange={e => set(campo.k, e.target.value)} rows={2}
+            className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800 resize-y" />
+        </label>
+      );
+    }
+    if (campo.opciones) {
+      if (campo.resolucion) {
+        return (
+          <div key={campo.k}>
+            <Campo_Select label={campo.label} value={d[campo.k] || ""} onChange={v => set(campo.k, v)}
+              opciones={["", ...campo.opciones, ...(d[campo.k] && !campo.opciones.includes(d[campo.k]) ? [d[campo.k]] : [])]} labels={{ "": "Sin definir" }} />
+            <EtiquetaResolucion valor={d[campo.k]} />
+          </div>
+        );
+      }
+      return <div key={campo.k}><CampoOpciones label={campo.label} value={d[campo.k] || ""} onChange={v => set(campo.k, v)} opciones={campo.opciones} /></div>;
+    }
+    return (
+      <label key={campo.k} className="block">
+        <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label}</span>
+        <input value={d[campo.k] || ""} onChange={e => set(campo.k, e.target.value)}
+          placeholder={campo.fecha || /inicio|vencimiento|ultimo/i.test(campo.k) ? "dd/mm/aaaa" : ""}
+          className={"w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800 " + (campo.exp ? "font-mono" : "")} />
+        {CON_DIAS.includes(campo.k) && <EtiquetaDias dias={diasHasta(d[campo.k], hoy)} />}
+        {periodo}
+      </label>
+    );
+  };
+
   return (
     <div className="fixed inset-0 z-40 bg-slate-900/40 flex items-start justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-xl shadow-xl w-full max-w-5xl my-8">
@@ -632,129 +758,14 @@ function FichaFila({ hoja, inicial, puedeEditar, puedeEliminar, onCerrar, onGuar
         </div>
 
         <div className="px-6 py-5 space-y-6">
-          {solapa === "datos" ? def.bloques.map(b => (
-            <div key={b.id} className={COLOR_BLOQUE[b.id] ? "rounded-lg border p-4 " + COLOR_BLOQUE[b.id].split(" ").filter(c => c.startsWith("border")).join(" ") : ""}>
-              <Seccion titulo={b.titulo}>
-                {b.campos.map(campo => {
-                  // Las fechas estimadas, solo si es (o incluye) un servicio
-                  // o si ya tienen algo cargado.
-                  if (campo.si && !campo.si(d) && !d[campo.k]) return null;
-                  const ancho = campo.largo ? "col-span-2 md:col-span-4" : "";
-                  const periodo = campo.inicioReal ? <EtiquetaDemoraInicio estimado={d[campo.k]} real={d[campo.inicioReal]} /> : null;
-                  if (campo.atraso) {
-                    return (
-                      <MotivosAtraso key={campo.k} label={campo.label} valor={d[campo.k]} onChange={v => set(campo.k, v)} puedeEditar={puedeEditar}
-                        meses={mesesDeAtrasoIyV(d[campo.atraso.estimado], d[campo.atraso.real], hoy)} />
-                    );
-                  }
-                  if (campo.clases && puedeEditar) {
-                    const elegidas = clasesIyV(d[campo.k]);
-                    const cambiar = x => set(campo.k, unirClasesIyV(elegidas.includes(x) ? elegidas.filter(y => y !== x) : [...elegidas, x]));
-                    return (
-                      <div key={campo.k} className="col-span-2">
-                        <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label} <span className="font-normal text-slate-400">(uno o varios)</span></span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {CLASES_CONTRATACION_IYV.map(x => (
-                            <button key={x} type="button" onClick={() => cambiar(x)} aria-pressed={elegidas.includes(x)}
-                              className={"px-3 py-1.5 rounded-md border text-xs font-medium transition-colors " +
-                                (elegidas.includes(x) ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-300 hover:border-slate-500")}>
-                              {x}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  }
-                  if (campo.partida) {
-                    const segun = "Según el objeto: " + etiquetaPartida(partidaSegunObjetoIyV(d.objeto));
-                    const nota = esAnticipoIyV(d) ? "Anticipo de fondos: nunca cuenta como bien de uso." : null;
-                    if (!puedeEditar) {
-                      return (
-                        <div key={campo.k} className="col-span-2 min-w-0">
-                          <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
-                          <p className="text-sm text-slate-900">{etiquetaPartida(partidaIyV(d)) + (d.partida ? "" : " (según el objeto)")}</p>
-                          {nota && <p className="text-[11px] text-slate-500 mt-0.5">{nota}</p>}
-                        </div>
-                      );
-                    }
-                    return (
-                      <div key={campo.k} className="col-span-2">
-                        <Campo_Select label="Partida (Inciso 4 · bienes de uso)" value={d.partida || ""} onChange={v => set("partida", v)}
-                          opciones={["", ...Object.keys(PARTIDAS_INCISO_4), NO_ES_BIEN_DE_USO]}
-                          labels={{ "": segun, ...Object.fromEntries([...Object.keys(PARTIDAS_INCISO_4), NO_ES_BIEN_DE_USO].map(p => [p, etiquetaPartida(p)])) }} />
-                        {nota && <p className="text-[11px] text-slate-500 mt-1">{nota}</p>}
-                      </div>
-                    );
-                  }
-                  if (campo.historial) {
-                    return (
-                      <div key={campo.k} className="col-span-2 md:col-span-4">
-                        <HistorialObs
-                          exp={inicial?.datos?.[campo.historial] || ""}
-                          clave={inicial ? claveObsIyV(inicial.datos, inicial.id, campo) : null}
-                          expCambiado={!!inicial && (d[campo.historial] || "") !== (inicial.datos?.[campo.historial] || "")}
-                          lista={inicial ? obsPorClave.get(claveObsIyV(inicial.datos, inicial.id, campo)) || [] : []}
-                          puedeEditar={puedeEditar} puedeEliminar={puedeEliminar}
-                          onAgregar={onAgregarObs} onBorrar={onBorrarObs}
-                        />
-                      </div>
-                    );
-                  }
-                  // Orden de compra en un encuadre que no la lleva: leyenda (y lo que tenga cargado).
-                  if (campo.ordenCompra && noLlevaOrdenCompra(d[campo.ordenCompra])) {
-                    return (
-                      <div key={campo.k} className="min-w-0">
-                        <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
-                        <p className={"text-sm break-words " + (d[campo.k] ? "text-slate-900" : "text-slate-400")}>{d[campo.k] || NO_LLEVA_OC}</p>
-                        {d[campo.k] && <p className="text-[11px] text-slate-500 mt-0.5">{NO_LLEVA_OC}</p>}
-                      </div>
-                    );
-                  }
-                  if (!puedeEditar) {
-                    return (
-                      <div key={campo.k} className={"min-w-0 " + ancho}>
-                        <p className="text-xs font-medium text-slate-500 mb-1">{campo.label}</p>
-                        <p className={"text-sm text-slate-900 break-words whitespace-pre-line " + (campo.exp ? "font-mono" : "")}>{d[campo.k] || "-"}</p>
-                        {CON_DIAS.includes(campo.k) && <EtiquetaDias dias={diasHasta(d[campo.k], hoy)} />}
-                        {periodo}
-                      </div>
-                    );
-                  }
-                  if (campo.largo) {
-                    return (
-                      <label key={campo.k} className={"block " + ancho}>
-                        <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label}</span>
-                        <textarea value={d[campo.k] || ""} onChange={e => set(campo.k, e.target.value)} rows={2}
-                          className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800 resize-y" />
-                      </label>
-                    );
-                  }
-                  if (campo.opciones) {
-                    if (campo.resolucion) {
-                      return (
-                        <div key={campo.k}>
-                          <Campo_Select label={campo.label} value={d[campo.k] || ""} onChange={v => set(campo.k, v)}
-                            opciones={["", ...campo.opciones, ...(d[campo.k] && !campo.opciones.includes(d[campo.k]) ? [d[campo.k]] : [])]} labels={{ "": "Sin definir" }} />
-                          <EtiquetaResolucion valor={d[campo.k]} />
-                        </div>
-                      );
-                    }
-                    return <div key={campo.k}><CampoOpciones label={campo.label} value={d[campo.k] || ""} onChange={v => set(campo.k, v)} opciones={campo.opciones} /></div>;
-                  }
-                  return (
-                    <label key={campo.k} className="block">
-                      <span className="block text-xs font-medium text-slate-600 mb-1">{campo.label}</span>
-                      <input value={d[campo.k] || ""} onChange={e => set(campo.k, e.target.value)}
-                        placeholder={campo.fecha || /inicio|vencimiento|ultimo/i.test(campo.k) ? "dd/mm/aaaa" : ""}
-                        className={"w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800 " + (campo.exp ? "font-mono" : "")} />
-                      {CON_DIAS.includes(campo.k) && <EtiquetaDias dias={diasHasta(d[campo.k], hoy)} />}
-                      {periodo}
-                    </label>
-                  );
-                })}
-              </Seccion>
+          {solapa === "datos" ? (conBloques ? (
+            <div className="space-y-4">
+              <NavBloques bloques={def.bloques} elegido={bloqueVisible.id} onElegir={setBloque} d={d} conCambios={bloqueConCambios} />
+              <BloqueFicha bloque={bloqueVisible} d={d} puedeEditar={puedeEditar} hoy={hoy} campoUI={campoUI} />
             </div>
-          )) : (
+          ) : def.bloques.map(b => (
+            <Seccion key={b.id} titulo={b.titulo}>{b.campos.map(campoUI)}</Seccion>
+          ))) : (
             historial.length === 0 ? <p className="text-sm text-slate-500">Sin cambios registrados.</p> : (
               <ol className="relative border-l border-slate-200 ml-1.5 space-y-4">
                 {historial.map(m => (
@@ -831,6 +842,103 @@ function FichaFila({ hoja, inicial, puedeEditar, puedeEliminar, onCerrar, onGuar
           </div>
         )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Barra de bloques de la ficha (Servicio, Vigente, Continuidad,
+// Renovación): cada uno con su N° de expediente (o "Vacío") y un aviso si
+// tiene cambios sin guardar.
+const PUNTO_BLOQUE = { vigente: "bg-emerald-500", continuidad: "bg-amber-500", renovacion: "bg-sky-500" };
+const fondoBloque = id => (COLOR_BLOQUE[id] || "").split(" ").filter(c => c.startsWith("bg-")).join(" ");
+const bordeBloque = id => (COLOR_BLOQUE[id] || "border-slate-200").split(" ").filter(c => c.startsWith("border")).join(" ");
+
+function NavBloques({ bloques, elegido, onElegir, d, conCambios }) {
+  return (
+    <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+      {bloques.map(b => {
+        const deContratacion = !!COLOR_BLOQUE[b.id];
+        const activo = b.id === elegido;
+        const vacio = deContratacion && bloqueVacioIyV(d, b.id);
+        const exp = deContratacion ? expDeBloqueIyV(d, b.id) : "";
+        const sub = deContratacion ? (exp || (vacio ? "Vacío" : "Sin N° de expediente")) : [d.tipoServicio, d.agente].filter(Boolean).join(" · ") || "Datos generales";
+        return (
+          <button key={b.id} type="button" onClick={() => onElegir(b.id)} aria-pressed={activo}
+            className={"text-left rounded-lg border px-3 py-2 transition-colors " +
+              (activo ? "ring-2 ring-slate-900 border-transparent " + (fondoBloque(b.id) || "bg-slate-50") : "bg-white border-slate-200 hover:border-slate-400")}>
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-800">
+              <span className={"w-2 h-2 rounded-full shrink-0 " + (PUNTO_BLOQUE[b.id] || "bg-slate-400")} />
+              {b.titulo}
+              {conCambios(b) && <span className="ml-auto text-[10px] font-medium text-amber-700" title="Tiene cambios sin guardar">● sin guardar</span>}
+            </span>
+            <span className={"block mt-0.5 text-xs truncate " + (vacio ? "text-slate-400 italic" : exp ? "text-slate-700 font-mono" : "text-slate-600")}>{sub}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Los campos de vigente, continuidad y renovación, agrupados por tema (la
+// clave sin el prefijo "c" / "r" del bloque).
+const GRUPOS_BLOQUE = [
+  { id: "contratacion", titulo: "Contratación" },
+  { id: "plazos", titulo: "Plazos", claves: ["inicio", "vencimiento", "inicioEstimado", "vencimientoEstimado", "motivosAtraso", "prorrogaMeses", "caratularRenovacion", "caratularProrroga"] },
+  { id: "tramite", titulo: "Trámite", claves: ["ultimoMov", "sector", "estadoConvocatoria", "resolucion", "frenadoDonde", "frenadoDesde"] },
+  { id: "obs", claves: ["observaciones"] },
+];
+const conceptoDeClave = k => { const x = k.replace(/^[cr](?=[A-Z])/, ""); return x[0].toLowerCase() + x.slice(1); };
+const grupoDeCampo = k => (GRUPOS_BLOQUE.find(g => g.claves?.includes(conceptoDeClave(k))) || GRUPOS_BLOQUE[0]).id;
+
+// Un bloque de la ficha: arriba un resumen (N°, sector, estado,
+// resolución, vencimiento) y abajo sus campos por tema. Solo lectura: sin
+// los campos vacíos.
+function BloqueFicha({ bloque, d, puedeEditar, hoy, campoUI }) {
+  const deContratacion = !!COLOR_BLOQUE[bloque.id];
+  const vacio = deContratacion && bloqueVacioIyV(d, bloque.id);
+  const visibles = bloque.campos.filter(c => !(c.si && !c.si(d) && !d[c.k]) && (puedeEditar || d[c.k] || (c.historial && !vacio)));
+  if (!deContratacion) {
+    return (
+      <div className="rounded-lg border border-slate-200 p-4">
+        <Seccion titulo={bloque.titulo}>{visibles.map(campoUI)}</Seccion>
+      </div>
+    );
+  }
+  const dato = concepto => datoBloqueIyV(d, bloque.id, concepto);
+  const exp = expDeBloqueIyV(d, bloque.id);
+  const tramite = [dato("sector"), dato("estadoConvocatoria")].filter(Boolean).join(" · ");
+  const venc = dato("vencimiento");
+  return (
+    <div className={"rounded-lg border " + bordeBloque(bloque.id)}>
+      <div className={"px-4 py-3 rounded-t-lg border-b flex flex-wrap items-center gap-x-4 gap-y-1.5 " + COLOR_BLOQUE[bloque.id]}>
+        <span className="text-sm font-semibold">{bloque.titulo}</span>
+        <span className={"text-sm " + (exp ? "font-mono" : "italic opacity-70")}>{exp || (vacio ? "Sin datos cargados" : "Sin N° de expediente")}</span>
+        {tramite && <span className="text-xs">{tramite}</span>}
+        {dato("resolucion") && <span className="[&>span]:mt-0"><EtiquetaResolucion valor={dato("resolucion")} /></span>}
+        {venc && (
+          <span className="ml-auto flex items-center gap-1.5 text-xs">
+            Vence {venc}<span className="[&>span]:mt-0"><EtiquetaDias dias={diasHasta(venc, hoy)} /></span>
+          </span>
+        )}
+      </div>
+      <div className="p-4 space-y-5">
+        {vacio && (
+          <p className="text-xs text-slate-500">
+            {puedeEditar ? "Este bloque está vacío: completá los campos para cargarlo." : "Este bloque no tiene datos cargados."}
+          </p>
+        )}
+        {GRUPOS_BLOQUE.map(g => {
+          const campos = visibles.filter(c => grupoDeCampo(c.k) === g.id);
+          if (!campos.length) return null;
+          if (!g.titulo) return <div key={g.id}>{campos.map(campoUI)}</div>;
+          return (
+            <section key={g.id} className="space-y-2.5">
+              <h4 className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 border-b border-slate-100 pb-1">{g.titulo}</h4>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{campos.map(campoUI)}</div>
+            </section>
+          );
+        })}
       </div>
     </div>
   );
