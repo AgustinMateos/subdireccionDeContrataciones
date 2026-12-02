@@ -543,21 +543,27 @@ export function FormularioResolucion({ inicial, esJefa, expedientes, onCerrar, o
 
 // Solapa "Información": todo el expediente a la vista, limpio y sin
 // campos para editar, como quedó guardado.
-function InfoExpediente({ e, historial, irA }) {
-  const dias = diasEnSector(e);
-  const ultimos = historial.slice(0, 4);
-  const Dato = ({ label, children, ancho }) => (
+// Un dato y un bloque de la solapa "Información" (también los usa Licitaciones).
+export function Dato({ label, children, ancho }) {
+  return (
     <div className={"min-w-0" + (ancho ? " sm:col-span-2" : "")}>
       <dt className="text-xs font-medium text-slate-500">{label}</dt>
       <dd className="mt-0.5 text-base text-slate-900 break-words">{children || <span className="text-slate-400">Sin cargar</span>}</dd>
     </div>
   );
-  const Bloque = ({ titulo, children }) => (
+}
+export function Bloque({ titulo, children }) {
+  return (
     <section className="rounded-xl border border-slate-200 p-4 sm:p-5">
       <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-3">{titulo}</h3>
       <dl className="grid sm:grid-cols-2 gap-x-6 gap-y-4">{children}</dl>
     </section>
   );
+}
+
+function InfoExpediente({ e, historial, irA }) {
+  const dias = diasEnSector(e);
+  const ultimos = historial.slice(0, 4);
   return (
     <>
       <Bloque titulo="Dónde está hoy">
@@ -1146,12 +1152,17 @@ export function Seccion({ titulo, children }) {
 // agente con cuántos expedientes tiene en la solapa ("Sin asignar" para los
 // que no tienen). Tocar uno muestra solo los suyos; tocarlo de nuevo o
 // "Todos", todos.
-const SIN_AGENTE = "__sin_agente__";
+export const SIN_AGENTE = "__sin_agente__";
 
-function BotonesAgente({ expedientes, elegido, onElegir }) {
-  const cuantos = a => expedientes.filter(e => (a === SIN_AGENTE ? !String(e.agente || "").trim() : e.agente === a)).length;
+function BotonesAgente(props) {
   const { activos } = useAgentesResoluciones();
-  const agentes = [...new Set([...activos, ...expedientes.map(e => e.agente).filter(Boolean)])].filter(a => a !== "S/A");
+  return <BotonesPorAgente {...props} base={activos} />;
+}
+
+// `base`: los agentes del sector (a ellos se suman los que figuran en los expedientes).
+export function BotonesPorAgente({ expedientes, elegido, onElegir, base }) {
+  const cuantos = a => expedientes.filter(e => (a === SIN_AGENTE ? !String(e.agente || "").trim() : e.agente === a)).length;
+  const agentes = [...new Set([...base, ...expedientes.map(e => e.agente).filter(Boolean)])].filter(a => a !== "S/A");
   const botones = [...agentes.map(a => ({ valor: a, etiqueta: a, n: cuantos(a) })), { valor: SIN_AGENTE, etiqueta: "Sin asignar", n: cuantos(SIN_AGENTE) }]
     .filter(b => b.n > 0 || b.valor === elegido);
   if (!botones.length) return null;

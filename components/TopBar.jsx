@@ -10,13 +10,14 @@ import { SLUG_ORDENES_COMPRA } from "@/lib/ordenesCompra";
 import NotificacionesResoluciones from "./NotificacionesResoluciones";
 // Secciones del navbar de Resoluciones y Licitaciones. "expedientes" es
 // su panel. La jefa de la Subdirección tiene el suyo (NavJefa). Las de
-// `soloResoluciones` no van en Licitaciones ni Órdenes de Compra.
+// `soloResoluciones` no van en Licitaciones ni Órdenes de Compra; las de
+// `ocultaEnLicitaciones`, no van en Licitaciones.
 const SECCIONES_RESOLUCIONES = [
   { vista: "expedientes", etiqueta: "Panel" },
   { vista: "informeDia", etiqueta: "Informe del día", Icono: ClipboardList, soloResoluciones: true },
   { vista: "valorModular", etiqueta: "Valor Modular", Icono: Landmark },
   { vista: "listadoTelefonos", etiqueta: "Listado de Teléfonos", Icono: Phone },
-  { vista: "cuadroCronologico", etiqueta: "Cuadro cronológico", Icono: Table2 },
+  { vista: "cuadroCronologico", etiqueta: "Cuadro cronológico", Icono: Table2, ocultaEnLicitaciones: true },
 ];
 
 // Navbar de la jefa de la Subdirección: sus áreas de trabajo, y las
@@ -87,6 +88,7 @@ export default function TopBar({ sesion, onLogout, busqueda, setBusqueda, vista,
   // buscador ni secciones. Resoluciones (un sistema aparte) tampoco tiene
   // buscador y tiene sus propias secciones (ver SECCIONES_RESOLUCIONES).
   const esResoluciones = sesion.departamentoSlug === SLUG_RESOLUCIONES;
+  const esLicitaciones = sesion.departamentoSlug === SLUG_LICITACIONES;
   // Licitaciones y Órdenes de Compra son otros sistemas aparte, con las
   // mismas secciones.
   const conSecciones = esResoluciones || [SLUG_LICITACIONES, SLUG_ORDENES_COMPRA].includes(sesion.departamentoSlug);
@@ -187,7 +189,7 @@ export default function TopBar({ sesion, onLogout, busqueda, setBusqueda, vista,
 
       {conSecciones && !esJefa && (
         <div className="px-4 sm:px-6 lg:px-8 flex items-center gap-1 h-11 border-t border-slate-100 overflow-x-auto">
-          {SECCIONES_RESOLUCIONES.filter(s => esResoluciones || !s.soloResoluciones).map(({ vista: v, etiqueta, Icono }) => (
+          {SECCIONES_RESOLUCIONES.filter(s => (esResoluciones || !s.soloResoluciones) && !(esLicitaciones && s.ocultaEnLicitaciones)).map(({ vista: v, etiqueta, Icono }) => (
             <button
               key={v}
               onClick={() => setVista(v)}
