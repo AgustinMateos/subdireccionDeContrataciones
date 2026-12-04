@@ -8,7 +8,7 @@ import { hoyLocalISO } from "@/lib/mesaEntradas";
 import {
   HOJAS_IYV, ORDEN_HOJAS_IYV, TIPOS_IYV, AGENTES_IYV, SITUACIONES_IYV, camposDeHoja, campoIyV, diasHasta, ultimoMovIyV,
   sectoresIyV, estadosIyV, puedeEditarIyV, puedeEliminarIyV, bloqueVacioIyV, camposObsIyV, claveObsIyV,
-  CLASES_CONTRATACION_IYV, clasesIyV, unirClasesIyV, demoraInicioIyV,
+  demoraInicioIyV,
   mesesDeAtrasoIyV, etiquetaMesIyV, leerMotivosAtrasoIyV, unirMotivosAtrasoIyV, MOTIVOS_DEMORA_IYV, MOTIVOS_FRACASO_IYV, MOTIVOS_ATRASO_IYV,
   RESOLUCIONES_CONV_IYV, ENCUADRES_IYV, contratacionesIyV, RESOLUCION_DE_EXP_IYV, FRENADO_DE_EXP_IYV, resolucionesIyV, expDeBloqueIyV, siguienteSubidaIyV, TITULO_BLOQUE_IYV,
   ORDEN_BLOQUES_IYV, datoBloqueIyV,
@@ -634,7 +634,7 @@ function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, pue
   // Un campo de la ficha, como en los formularios de Resoluciones: una
   // pregunta y, abajo, botones, calendario o un cuadro para escribir.
   const campoUI = campo => {
-    // Las fechas estimadas, solo si es (o incluye) un servicio
+    // Campos condicionales (demorado en / desde): solo si corresponden
     // o si ya tienen algo cargado.
     if (campo.si && !campo.si(d) && !d[campo.k]) return null;
     if (campo.partida) return null;
@@ -684,17 +684,15 @@ function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, pue
         </div>
       );
     }
-    if (campo.clases) {
-      const elegidas = clasesIyV(v);
-      const cambiar = x => set(campo.k, unirClasesIyV(elegidas.includes(x) ? elegidas.filter(y => y !== x) : [...elegidas, x]));
+    // ¿Va a CAF?: un check ("Sí" o vacío).
+    if (campo.check) {
       return (
-        <Campo key={campo.k} pregunta={<>{pregunta} <span className="text-sm font-normal text-slate-500">(podés elegir más de uno)</span></>} ancho>
-          <div className="flex flex-wrap gap-2">
-            {CLASES_CONTRATACION_IYV.filter(x => x !== "Bien de uso" || elegidas.includes(x)).map(x => (
-              <BotonOpcion key={x} elegido={elegidas.includes(x)} onClick={() => cambiar(x)}>{x}</BotonOpcion>
-            ))}
-          </div>
-        </Campo>
+        <div key={campo.k} className="md:col-span-2">
+          <label className="inline-flex items-center gap-2.5 min-h-[40px] text-base font-medium text-slate-900 cursor-pointer">
+            <input type="checkbox" checked={v === "Sí"} onChange={e => set(campo.k, e.target.checked ? "Sí" : "")} className="w-5 h-5 accent-slate-900 cursor-pointer" />
+            {pregunta.replace(/[¿?]/g, "")}
+          </label>
+        </div>
       );
     }
     if (campo.largo) {
@@ -949,7 +947,7 @@ const SIN_OTRO = ["tipoServicio"];
 
 // La pregunta de cada campo (por concepto); si no tiene, su etiqueta.
 const PREGUNTAS = {
-  exp: "N° de expediente", clase: "¿Qué es?", tipoServicio: "¿Es de Informática o de Varios?", agente: "Agente asignado",
+  exp: "N° de expediente", caf: "¿Va a CAF?", tipoServicio: "¿Es de Informática o de Varios?", agente: "Agente asignado",
   grupo: "Grupo (código)", contratacion: "¿Cómo se contrata?", inicio: "¿Qué día empieza?", vencimiento: "¿Qué día vence?",
   inicioEstimado: "¿Qué día se estima que empieza?", vencimientoEstimado: "¿Qué día se estima que vence?",
   ultimoMov: "¿Qué día fue el último movimiento?", sector: "¿En qué sector está ahora?",
