@@ -9,7 +9,7 @@ const tieneIntendencia = e => /intendencia/i.test(e[1]);
 const CLASE_INPUT = "w-full text-sm bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 focus:outline-none focus:border-slate-500 placeholder:text-slate-400";
 
 // Mapa judicial: los edificios del Poder Judicial de la Nación por cámara
-// y localidad (ver lib/mapaJudicial.js), con búsqueda por dependencia,
+// y localidad (ver lib/mapaJudicial.js), con el mapa de cada cámara del PDF, con búsqueda por dependencia,
 // dirección o localidad, filtro por cámara y por los que tienen Intendencia.
 export default function MapaJudicial() {
   const [texto, setTexto] = useState("");
@@ -92,7 +92,11 @@ export default function MapaJudicial() {
               {!hayFiltros && (abierta(c) ? <ChevronDown size={16} className="text-slate-400" /> : <ChevronRight size={16} className="text-slate-400" />)}
             </button>
             {abierta(c) && (
-              <div className="border-t border-slate-100 px-4 py-3 space-y-4">
+              <div className="border-t border-slate-100 px-4 py-3 flex flex-col md:flex-row gap-4 md:gap-6">
+                {/* El mapa de la cámara, recortado del PDF (public/mapa-judicial). */}
+                <img src={"/mapa-judicial/" + c.n + ".png"} alt={"Mapa de la " + c.camara} loading="lazy"
+                  className="w-full max-w-[280px] md:w-[240px] h-auto self-center md:self-start shrink-0" />
+                <div className="min-w-0 flex-1 space-y-4">
                 {c.localidades.map(l => (
                   <div key={l.nombre}>
                     <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-700 mb-1.5">
@@ -112,6 +116,7 @@ export default function MapaJudicial() {
                     </ul>
                   </div>
                 ))}
+                </div>
               </div>
             )}
           </div>
