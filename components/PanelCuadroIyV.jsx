@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { X, Plus, Download, Trash2, ArrowRight, ArrowUp, Archive, Search, MessageSquare } from "lucide-react";
+import { X, Plus, Download, Trash2, ArrowRight, ArrowUp, Archive, Search, MessageSquare, Bell } from "lucide-react";
 import * as XLSX from "xlsx";
 import { fmtFecha } from "@/lib/utils";
 import { hoyLocalISO } from "@/lib/mesaEntradas";
@@ -12,6 +12,7 @@ import {
   mesesDeAtrasoIyV, etiquetaMesIyV, leerMotivosAtrasoIyV, unirMotivosAtrasoIyV, MOTIVOS_DEMORA_IYV, MOTIVOS_FRACASO_IYV, MOTIVOS_ATRASO_IYV,
   RESOLUCIONES_CONV_IYV, ENCUADRES_IYV, contratacionesIyV, RESOLUCION_DE_EXP_IYV, FRENADO_DE_EXP_IYV, resolucionesIyV, expDeBloqueIyV, siguienteSubidaIyV, TITULO_BLOQUE_IYV,
   ORDEN_BLOQUES_IYV, datoBloqueIyV,
+  PRORROGA_MESES_IYV, tieneProrrogaIyV, avisosVencimientoIyV,
 } from "@/lib/cuadroIyV";
 import Paginacion, { OPCIONES_POR_PAGINA } from "./Paginacion";
 import CampoOpciones from "./CampoOpciones";
@@ -281,6 +282,8 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
     return { motivos, resoluciones };
   }, [contrataciones, cruceRes]);
   const deLaHoja = useMemo(() => lista.filter(x => x.hoja === hoja), [lista, hoja]);
+  // Servicios vigentes por vencer (ver avisosVencimientoIyV).
+  const avisos = useMemo(() => avisosVencimientoIyV(lista, hoy), [lista, hoy]);
   const def = HOJAS_IYV[hoja];
   const tieneGrupo = !!campoIyV(hoja, "grupo");
   const tieneSituacion = !!campoIyV(hoja, "estado");
@@ -404,9 +407,12 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900">Cuadro de Informática y Varios</h2>
-        <p className="text-xs text-slate-500">Servicios, provisiones (con los servicios temporales) y antecedentes del departamento.</p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900">Cuadro de Informática y Varios</h2>
+          <p className="text-xs text-slate-500">Servicios, provisiones (con los servicios temporales) y antecedentes del departamento.</p>
+        </div>
+        <AvisosVencimiento avisos={avisos} onAbrir={id => { setFichaBloque("vigente"); setFicha(id); }} />
       </div>
 
       <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto">
@@ -678,9 +684,27 @@ function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, pue
       return (
         <div key={campo.k} className={"min-w-0" + (campo.largo ? " md:col-span-2" : "")}>
           <p className="text-xs font-medium text-slate-500">{pregunta}</p>
-          <p className={"mt-0.5 text-base text-slate-900 break-words whitespace-pre-line" + (campo.exp ? " font-mono" : "")}>{v || <span className="text-slate-400">Sin cargar</span>}</p>
+          <p className={"mt-0.5 text-base text-slate-900 break-words whitespace-pre-line" + (campo.exp ? " font-mono" : "")}>{campo.prorroga && v ? textoProrroga(v) : v || <span className="text-slate-400">Sin cargar</span>}</p>
           {extras}
           {campo.resolucion && <EtiquetaResolucion valor={v} />}
+        </div>
+      );
+    }
+    // Prórroga: un check y, si tiene, cuántos meses.
+    if (campo.prorroga) {
+      const tiene = tieneProrrogaIyV(v);
+      return (
+        <div key={campo.k} className="md:col-span-2 space-y-2">
+          <label className="inline-flex items-center gap-2.5 min-h-[40px] text-base font-medium text-slate-900 cursor-pointer">
+            <input type="checkbox" checked={tiene} onChange={e => set(campo.k, e.target.checked ? "Sí" : "")} className="w-5 h-5 accent-slate-900 cursor-pointer" />
+            Tiene prórroga
+          </label>
+          {tiene && (
+            <Campo pregunta="¿Cuántos meses de prórroga?">
+              <ElegirDeLista opciones={PRORROGA_MESES_IYV} etiqueta={o => o + " meses"} valor={v === "Sí" ? "" : v}
+                onChange={x => set(campo.k, x || "Sí")} otro="Otra cantidad" />
+            </Campo>
+          )}
         </div>
       );
     }
@@ -899,6 +923,70 @@ function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, pue
   );
 }
 
+// Prórroga como texto: "12 meses", "Tiene prórroga" (sin meses), "No tiene".
+function textoProrroga(v) {
+  if (!tieneProrrogaIyV(v)) return "No tiene";
+  if (v === "Sí") return "Tiene prórroga (sin cargar los meses)";
+  return /^\d+$/.test(v.trim()) ? v.trim() + " meses" : v;
+}
+
+// Campana de avisos: los servicios vigentes que hay que renovar (un año
+// antes del fin si es licitación pública, 8 meses antes el resto; el fin
+// cuenta la prórroga). Tocar uno abre su ficha en el vigente.
+function AvisosVencimiento({ avisos, onAbrir }) {
+  const [abierto, setAbierto] = useState(false);
+  const vencidos = avisos.filter(a => a.dias < 0).length;
+  return (
+    <div className="relative shrink-0">
+      <button type="button" onClick={() => setAbierto(v => !v)} title="Servicios vigentes por vencer"
+        className="relative flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium">
+        <Bell size={16} /> Avisos
+        {avisos.length > 0 && (
+          <span className={"absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-semibold flex items-center justify-center tabular-nums " + (vencidos ? "bg-red-600" : "bg-amber-500")}>
+            {avisos.length > 99 ? "99+" : avisos.length}
+          </span>
+        )}
+      </button>
+      {abierto && (
+        <>
+          <div className="fixed inset-0 z-20" onClick={() => setAbierto(false)} />
+          <div className="absolute right-0 top-full mt-2 w-[440px] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-30">
+            <div className="px-4 py-2.5 border-b border-slate-100 sticky top-0 bg-white">
+              <p className="text-sm font-semibold text-slate-900">Servicios vigentes por vencer</p>
+              <p className="text-[11px] text-slate-500">Licitación pública: un año antes del fin. El resto: 8 meses antes. Con prórroga, el fin es el vencimiento más la prórroga.</p>
+            </div>
+            {avisos.length === 0 ? (
+              <p className="px-4 py-6 text-sm text-slate-500">No hay servicios para renovar por ahora.</p>
+            ) : (
+              <ul>
+                {avisos.map(a => (
+                  <li key={a.id} onClick={() => { setAbierto(false); onAbrir(a.id); }} title="Ver la ficha"
+                    className="px-4 py-3 border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-slate-900">{a.exp || "Sin N° de expediente"}</span>
+                      <span className={"text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border " + (a.publica ? "border-violet-300 bg-violet-50 text-violet-800" : "border-slate-300 bg-slate-50 text-slate-600")}>
+                        {a.publica ? "Pública" : "Otra contratación"}
+                      </span>
+                      <span className="ml-auto [&>span]:mt-0"><EtiquetaDias dias={a.dias} /></span>
+                    </div>
+                    {(a.organismo || a.objeto) && <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{[a.organismo, a.objeto].filter(Boolean).join(" · ")}</p>}
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      {a.dias < 0 ? "Venció" : "Vence"} el {fmtFecha(a.fin)}
+                      {a.prorroga ? " (vencimiento " + fmtFecha(a.vence) + " + " + a.prorroga + " meses de prórroga)" : a.conProrroga ? " (tiene prórroga sin los meses cargados: no se suma)" : ""}
+                      {". Hay que renovar: se avisa desde el " + fmtFecha(a.desde) + "."}
+                    </p>
+                    {a.renovacion && <p className="text-[11px] text-sky-700 mt-0.5">Renovación cargada: <span className="font-mono">{a.renovacion}</span></p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // Barra de bloques de la ficha (Servicio, Vigente, Continuidad,
 // Renovación): cada uno con su N° de expediente (o "Vacío") y un aviso si
 // tiene cambios sin guardar.
@@ -952,7 +1040,7 @@ const PREGUNTAS = {
   inicioEstimado: "¿Qué día se estima que empieza?", vencimientoEstimado: "¿Qué día se estima que vence?",
   ultimoMov: "¿Qué día fue el último movimiento?", sector: "¿En qué sector está ahora?",
   estadoConvocatoria: "¿En qué estado está la convocatoria?", resolucion: "¿Cómo resolvió la convocatoria?",
-  frenadoDonde: "¿Dónde está demorado?", frenadoDesde: "¿Desde qué día está demorado?", estado: "¿Se sigue tramitando?",
+  prorrogaMeses: "Prórroga", frenadoDonde: "¿Dónde está demorado?", frenadoDesde: "¿Desde qué día está demorado?", estado: "¿Se sigue tramitando?",
 };
 const preguntaDe = campo => PREGUNTAS[conceptoDeClave(campo.k)] || campo.label;
 
