@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, LogOut, ChevronDown, FileText, Landmark, Mic, Shield, Newspaper, Phone, Globe, ExternalLink, User, Contact, FileDown, BarChart3, Building2, CalendarClock, Table2, Gavel, LayoutDashboard, FileCheck, Wrench, ShoppingCart, ClipboardList, History, Users } from "lucide-react";
+import { Search, LogOut, ChevronDown, FileText, Landmark, Mic, Shield, Newspaper, Phone, Globe, ExternalLink, User, Contact, FileDown, BarChart3, Building2, CalendarClock, Table2, Gavel, LayoutDashboard, FileCheck, Wrench, ShoppingCart, ClipboardList, History, Users, Map as IconoMapa } from "lucide-react";
 import { descargarArchivoBase64 } from "@/lib/utils";
 import { FORMULARIO_FALTAS_BASE64, EMAIL_CONTROL_SERVICIOS } from "@/lib/constants";
 import { SLUG_RESOLUCIONES, EMAIL_JEFA_SUBDIRECCION } from "@/lib/resoluciones";
@@ -16,6 +16,7 @@ const SECCIONES_RESOLUCIONES = [
   { vista: "expedientes", etiqueta: "Panel" },
   { vista: "informeDia", etiqueta: "Informe del día", Icono: ClipboardList, soloResoluciones: true },
   { vista: "valorModular", etiqueta: "Valor Modular", Icono: Landmark },
+  { vista: "mapaJudicial", etiqueta: "Mapa judicial", Icono: IconoMapa },
   { vista: "listadoTelefonos", etiqueta: "Listado de Teléfonos", Icono: Phone },
   { vista: "cuadroCronologico", etiqueta: "Cuadro cronológico", Icono: Table2, ocultaEnLicitaciones: true },
 ];
@@ -33,6 +34,7 @@ const AREAS_JEFA = [
 ];
 const HERRAMIENTAS_JEFA = [
   { vista: "valorModular", etiqueta: "Valor Modular", Icono: Landmark },
+  { vista: "mapaJudicial", etiqueta: "Mapa judicial", Icono: IconoMapa },
   { vista: "listadoTelefonos", etiqueta: "Listado de Teléfonos", Icono: Phone },
   { vista: "cuadroCronologico", etiqueta: "Cuadro cronológico", Icono: Table2 },
 ];
@@ -227,6 +229,13 @@ export default function TopBar({ sesion, onLogout, busqueda, setBusqueda, vista,
             (vista === "valorModular" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}
         >
           <Landmark size={13} /> Valor Modular
+        </button>
+        <button
+          onClick={() => { setVista("mapaJudicial"); setVariosAbierto(false); }}
+          className={"h-full px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 " +
+            (vista === "mapaJudicial" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}
+        >
+          <IconoMapa size={13} /> Mapa judicial
         </button>
         <button
           onClick={() => { setVista("listadoTelefonos"); setVariosAbierto(false); }}

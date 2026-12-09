@@ -101,6 +101,7 @@ import CotizadorTaquigrafico from "./CotizadorTaquigrafico";
 import CotizadorPolicia from "./CotizadorPolicia";
 import CotizadorAvisos from "./CotizadorAvisos";
 import ListadoTelefonos from "./ListadoTelefonos";
+import MapaJudicial from "./MapaJudicial";
 import RegistroCambios from "./RegistroCambios";
 import AgentesResoluciones from "./AgentesResoluciones";
 import PlanillaCotizacion from "./PlanillaCotizacion";
@@ -120,7 +121,7 @@ const VISTAS_EXCLUIDAS_MESA_DE_ENTRADAS = ["aperturas", "informeServicios", "exp
 
 // Resoluciones y Licitaciones solo tienen su panel ("expedientes"), Valor
 // Modular, Teléfonos y el cuadro cronológico.
-const VISTAS_RESOLUCIONES = ["expedientes", "valorModular", "listadoTelefonos", "cuadroCronologico"];
+const VISTAS_RESOLUCIONES = ["expedientes", "valorModular", "mapaJudicial", "listadoTelefonos", "cuadroCronologico"];
 
 export default function App() {
   const { data: session, status } = useSession();
@@ -851,6 +852,8 @@ export default function App() {
             <InicioSubdireccion onIr={irA} mostrarToast={mostrarToast} />
           ) : vistaResoluciones === "valorModular" ? (
             <ValorModular moduloValor={moduloValor} setModuloValor={guardarValorModular} sesion={sesion} />
+          ) : vistaResoluciones === "mapaJudicial" ? (
+            <MapaJudicial />
           ) : vistaResoluciones === "listadoTelefonos" ? (
             <ListadoTelefonos sesion={sesion} mostrarToast={mostrarToast} seccionesIniciales={secciones} onGuardado={setSecciones} />
           ) : vistaResoluciones === "graficosResoluciones" ? (
@@ -879,6 +882,8 @@ export default function App() {
             setModuloValor={guardarValorModular}
             sesion={sesion}
           />
+        ) : vistaEfectiva === "mapaJudicial" ? (
+          <MapaJudicial />
         ) : vistaEfectiva === "cotizadorTaquigrafico" ? (
           <CotizadorTaquigrafico sesion={sesion} mostrarToast={mostrarToast} expedientes={expedientes} onVincular={vincularCotizacionAExpediente} />
         ) : vistaEfectiva === "cotizadorPolicia" ? (
