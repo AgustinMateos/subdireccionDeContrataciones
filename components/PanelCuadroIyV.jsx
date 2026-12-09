@@ -695,10 +695,34 @@ function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, pue
       return (
         <div key={campo.k} className={"min-w-0" + (campo.largo ? " md:col-span-2" : "")}>
           <p className="text-xs font-medium text-slate-500">{pregunta}</p>
-          <p className={"mt-0.5 text-base text-slate-900 break-words whitespace-pre-line" + (campo.exp ? " font-mono" : "")}>{campo.prorroga && v ? textoProrroga(v) : v || <span className="text-slate-400">Sin cargar</span>}</p>
+          <p className={"mt-0.5 text-base text-slate-900 break-words whitespace-pre-line" + (campo.exp ? " font-mono" : "")}>{campo.prorroga && v ? textoProrroga(v) : campo.apertura && v ? textoApertura(v) : v || <span className="text-slate-400">Sin cargar</span>}</p>
           {extras}
           {campo.resolucion && <EtiquetaResolucion valor={v} />}
         </div>
+      );
+    }
+    // Apertura: el día en el calendario y la hora. Si lo cargado no tiene
+    // ese formato, se puede escribir.
+    if (campo.apertura) {
+      const ap = leerApertura(v);
+      if (ap) {
+        return (
+          <Campo key={campo.k} pregunta={pregunta} ancho>
+            <div className="flex flex-wrap items-start gap-3">
+              <ElegirDia valor={aISO(ap.fecha)} onChange={x => set(campo.k, unirApertura(deISO(x), ap.hora))} />
+              <label className="flex items-center gap-2 text-sm text-slate-600">
+                Hora
+                <input type="time" value={ap.hora} disabled={!ap.fecha} onChange={e => set(campo.k, unirApertura(ap.fecha, e.target.value))}
+                  className="text-base border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-slate-800 disabled:opacity-50" />
+              </label>
+            </div>
+          </Campo>
+        );
+      }
+      return (
+        <Campo key={campo.k} pregunta={pregunta} ayuda="No es una fecha y hora (dd/mm/aaaa hh:mm): borralo para elegirla en el calendario.">
+          <Entrada valor={v} onChange={x => set(campo.k, x)} />
+        </Campo>
       );
     }
     // Prórroga: un check y, si tiene, cuántos meses.
@@ -934,6 +958,19 @@ function FichaFila({ hoja, bloqueInicial, listas = {}, inicial, puedeEditar, pue
   );
 }
 
+// Apertura: "dd/mm/aaaa hh:mm" (la hora puede faltar). null si lo cargado
+// no tiene ese formato.
+const RE_APERTURA = /^(\d{1,2}\/\d{1,2}\/\d{4})?(?:\s*(\d{1,2}:\d{2}))?$/;
+function leerApertura(v) {
+  const m = RE_APERTURA.exec(String(v || "").trim());
+  return m ? { fecha: m[1] || "", hora: m[2] ? m[2].padStart(5, "0") : "" } : null;
+}
+const unirApertura = (fecha, hora) => (fecha ? (hora ? fecha + " " + hora : fecha) : "");
+function textoApertura(v) {
+  const ap = leerApertura(v);
+  return ap?.fecha ? ap.fecha + (ap.hora ? " a las " + ap.hora + " hs" : "") : v;
+}
+
 // Prórroga como texto: "12 meses", "Tiene prórroga" (sin meses), "No tiene".
 function textoProrroga(v) {
   if (!tieneProrrogaIyV(v)) return "No tiene";
@@ -1084,7 +1121,7 @@ function NavBloques({ bloques, elegido, onElegir, d, conCambios }) {
 // clave sin el prefijo "c" / "r" del bloque).
 const GRUPOS_BLOQUE = [
   { id: "contratacion", titulo: "La contratación" },
-  { id: "plazos", titulo: "Plazos", claves: ["inicio", "vencimiento", "inicioEstimado", "vencimientoEstimado", "motivosAtraso", "prorrogaMeses", "caratularRenovacion", "caratularProrroga"] },
+  { id: "plazos", titulo: "Plazos", claves: ["apertura", "inicio", "vencimiento", "inicioEstimado", "vencimientoEstimado", "motivosAtraso", "prorrogaMeses", "caratularRenovacion", "caratularProrroga"] },
   { id: "tramite", titulo: "Dónde está y cómo sigue", claves: ["ultimoMov", "sector", "estadoConvocatoria", "resolucion", "frenadoDonde", "frenadoDesde"] },
   { id: "obs", titulo: "Observaciones", claves: ["observaciones"] },
 ];
@@ -1096,7 +1133,7 @@ const SIN_OTRO = ["tipoServicio"];
 
 // La pregunta de cada campo (por concepto); si no tiene, su etiqueta.
 const PREGUNTAS = {
-  exp: "N° de expediente", caf: "¿Va a CAF?", tipoServicio: "¿Es de Informática o de Varios?", agente: "Agente asignado",
+  exp: "N° de expediente", caf: "¿Va a CAF?", apertura: "¿Qué día y a qué hora es la apertura?", tipoServicio: "¿Es de Informática o de Varios?", agente: "Agente asignado",
   grupo: "Grupo (código)", contratacion: "¿Cómo se contrata?", inicio: "¿Qué día empieza?", vencimiento: "¿Qué día vence?",
   inicioEstimado: "¿Qué día se estima que empieza?", vencimientoEstimado: "¿Qué día se estima que vence?",
   ultimoMov: "¿Qué día fue el último movimiento?", sector: "¿En qué sector está ahora?",
@@ -1129,6 +1166,7 @@ function ResumenBloque({ bloque, d, puedeEditar, hoy }) {
         <span className={"text-base " + (exp ? "font-mono" : "italic opacity-70")}>{exp || (vacio ? "Sin datos cargados" : "Sin N° de expediente")}</span>
         {tramite && <span className="text-sm">{tramite}</span>}
         {dato("resolucion") && <span className="[&>span]:mt-0"><EtiquetaResolucion valor={dato("resolucion")} /></span>}
+        {dato("apertura") && <span className="text-sm">Apertura {textoApertura(dato("apertura"))}</span>}
         {venc && (
           <span className="ml-auto flex items-center gap-1.5 text-sm">
             Vence {venc}<span className="[&>span]:mt-0"><EtiquetaDias dias={diasHasta(venc, hoy)} /></span>
