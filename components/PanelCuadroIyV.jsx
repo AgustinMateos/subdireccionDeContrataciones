@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { X, Plus, Download, Trash2, ArrowRight, ArrowUp, Archive, Search, MessageSquare, Bell } from "lucide-react";
+import { X, Plus, Download, Trash2, ArrowRight, ArrowUp, Archive, Search, MessageSquare, Bell, ChevronDown, ChevronRight } from "lucide-react";
 import * as XLSX from "xlsx";
 import { fmtFecha } from "@/lib/utils";
 import { hoyLocalISO } from "@/lib/mesaEntradas";
@@ -944,13 +944,41 @@ function textoProrroga(v) {
 // Solapa Avisos: los servicios vigentes que hay que renovar (un año antes
 // del fin si es licitación pública, 8 meses antes el resto; el fin cuenta
 // la prórroga), primero los ya vencidos. Tocar uno abre su ficha en el vigente.
-function AvisosVencimiento({ avisos, onAbrir }) {
+// Filtros de la solapa Avisos.
+const FILTRO_AVISOS = { texto: "", contratacion: "", tipoServicio: "", agente: "", renovacion: "" };
+const CONTRATACION_AVISOS = ["Licitación pública", "Otras contrataciones"];
+const RENOVACION_AVISOS = ["Con renovación cargada", "Sin renovación cargada"];
+
+function AvisosVencimiento({ avisos: todos, onAbrir }) {
+  const [f, setF] = useState(FILTRO_AVISOS);
+  // Grupos desplegados (los dos arrancan abiertos).
+  const [cerrados, setCerrados] = useState({});
+  const set = (k, v) => setF(prev => ({ ...prev, [k]: v }));
+  const hayFiltros = Object.values(f).some(Boolean);
+  const opcionesDe = (k, base = []) => [...new Set([...base, ...todos.map(a => a[k]).filter(Boolean)])].sort((a, b) => a.localeCompare(b));
+  const avisos = todos.filter(a => {
+    if (f.texto) {
+      const q = norm(f.texto), qExp = expParaBuscar(f.texto);
+      const enTexto = [a.exp, a.objeto, a.organismo, a.contratacion, a.renovacion].some(x => norm(x).includes(q));
+      const enExp = qExp && [a.exp, a.renovacion].some(x => expParaBuscar(x).includes(qExp));
+      if (!enTexto && !enExp) return false;
+    }
+    if (f.contratacion && a.publica !== (f.contratacion === CONTRATACION_AVISOS[0])) return false;
+    if (f.tipoServicio && a.tipoServicio !== f.tipoServicio) return false;
+    if (f.agente && a.agente !== f.agente) return false;
+    if (f.renovacion && !!a.renovacion !== (f.renovacion === RENOVACION_AVISOS[0])) return false;
+    return true;
+  });
   const vencidos = avisos.filter(a => a.dias < 0);
   const porVencer = avisos.filter(a => a.dias >= 0);
-  const grupo = (titulo, lista, color) => lista.length > 0 && (
+  const grupo = (id, titulo, lista, color) => lista.length > 0 && (
     <div>
-      <div className={"px-5 py-2 border-b text-[11px] font-semibold uppercase tracking-wide " + color}>{titulo} ({lista.length})</div>
-      <ul>
+      <button type="button" onClick={() => setCerrados(c => ({ ...c, [id]: !c[id] }))} aria-expanded={!cerrados[id]}
+        className={"w-full flex items-center gap-1.5 px-5 py-2 border-b text-left text-[11px] font-semibold uppercase tracking-wide hover:brightness-95 " + color}>
+        {cerrados[id] ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+        {titulo} ({lista.length})
+      </button>
+      {!cerrados[id] && <ul>
         {lista.map(a => (
           <li key={a.id} onClick={() => onAbrir(a.id)} title="Ver la ficha"
             className="px-5 py-3 border-b border-slate-100 last:border-0 cursor-pointer hover:bg-slate-50 flex flex-wrap items-start gap-x-6 gap-y-1">
@@ -975,7 +1003,7 @@ function AvisosVencimiento({ avisos, onAbrir }) {
             </div>
           </li>
         ))}
-      </ul>
+      </ul>}
     </div>
   );
   return (
@@ -986,12 +1014,34 @@ function AvisosVencimiento({ avisos, onAbrir }) {
           Licitación pública: se avisa un año antes del fin. El resto de las contrataciones: 8 meses antes. Con prórroga, el fin es el vencimiento más los meses de prórroga.
         </p>
       </div>
-      {avisos.length === 0 ? (
+      {todos.length > 0 && (
+        <div className="grid grid-cols-2 md:grid-cols-6 gap-2 px-5 py-3 border-b border-slate-100 items-center">
+          <div className="col-span-2 relative">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input value={f.texto} onChange={e => set("texto", e.target.value)} placeholder="Buscar exp., objeto, organismo..." className={CLASE_INPUT + " pl-7"} />
+          </div>
+          <FiltroColumna valor={f.contratacion} etiqueta="Todas las contrataciones" opciones={CONTRATACION_AVISOS} onChange={v => set("contratacion", v)} />
+          <FiltroColumna valor={f.tipoServicio} etiqueta="Informática y Varios" opciones={opcionesDe("tipoServicio", TIPOS_IYV)} onChange={v => set("tipoServicio", v)} />
+          <FiltroColumna valor={f.agente} etiqueta="Todos los agentes" opciones={opcionesDe("agente", AGENTES_IYV)} onChange={v => set("agente", v)} />
+          <FiltroColumna valor={f.renovacion} etiqueta="Con y sin renovación" opciones={RENOVACION_AVISOS} onChange={v => set("renovacion", v)} />
+          {hayFiltros && (
+            <div className="col-span-2 md:col-span-6 flex items-center justify-between text-[11px] text-slate-500">
+              <span>{avisos.length} de {todos.length} avisos</span>
+              <button type="button" onClick={() => setF(FILTRO_AVISOS)} className="flex items-center gap-1 font-medium hover:text-slate-900">
+                <X size={12} /> Limpiar filtros
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {todos.length === 0 ? (
         <p className="px-5 py-10 text-center text-sm text-slate-500">No hay servicios para renovar por ahora.</p>
+      ) : avisos.length === 0 ? (
+        <p className="px-5 py-10 text-center text-sm text-slate-500">No hay avisos con esos filtros.</p>
       ) : (
         <>
-          {grupo("Ya vencidos", vencidos, "bg-red-50 text-red-800 border-red-100")}
-          {grupo("Por vencer", porVencer, "bg-amber-50 text-amber-800 border-amber-100")}
+          {grupo("vencidos", "Ya vencidos", vencidos, "bg-red-50 text-red-800 border-red-100")}
+          {grupo("porVencer", "Por vencer", porVencer, "bg-amber-50 text-amber-800 border-amber-100")}
         </>
       )}
     </div>
