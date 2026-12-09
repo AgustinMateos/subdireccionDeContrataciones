@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { CAMPOS_DE_RESOLUCIONES, EMAIL_JEFA_SUBDIRECCION, datosResolucion, pideMotivoResolucion, faltaDelDictamen, faltaDelEscrito, sinCamposDeResoluciones, soloCamposDeJefa } from "@/lib/resoluciones";
-import { INCLUDE_RESOLUCION, avisarSiActivaRenovacion, errorDeAgente, avisarSiEsJefa, cambiosParaAuditoria, marcarAsignado, conPlanObras, conPrestamo, conReingreso, conUltimoMovPorSector, registrosDeCambios, sesionResoluciones } from "@/lib/resolucionesServidor";
+import { INCLUDE_RESOLUCION, avisarSiActivaRenovacion, errorDeAgente, avisarSiEsJefa, cambiosParaAuditoria, conAsignacion, marcarAsignado, conPlanObras, conPrestamo, conReingreso, conUltimoMovPorSector, registrosDeCambios, sesionResoluciones } from "@/lib/resolucionesServidor";
 import { registrarAuditoria } from "@/lib/auditoria";
 
 // Edición. Los cambios de sector actual, tipo de resolución, estado y
@@ -26,7 +26,8 @@ export async function PUT(request, { params }) {
   // conPrestamo).
   const body = await request.json();
   const { fechaIngreso, ...editables } = sinCamposDeResoluciones(soloCamposDeJefa(datosResolucion(body), session.user.email), session.user.email);
-  const datos = await conPrestamo(prisma, existente, conUltimoMovPorSector(existente, await conReingreso(prisma, existente, editables, body.reingreso)));
+  // Al asignarle agente por primera vez: constancia de los días sin asignar.
+  const datos = conAsignacion(existente, await conPrestamo(prisma, existente, conUltimoMovPorSector(existente, await conReingreso(prisma, existente, editables, body.reingreso))));
   if (("exp" in datos && !datos.exp) || ("objeto" in datos && !datos.objeto)) {
     return NextResponse.json({ error: "Completá N° de expediente y objeto" }, { status: 400 });
   }
@@ -80,7 +81,7 @@ export async function PATCH(request, { params }) {
   if (existente.enPrestamo && data.situacion === "FINALIZADO") {
     return NextResponse.json({ error: "Está en préstamo: sigue en trámite hasta que vuelva a Aperturas" }, { status: 400 });
   }
-  data = await conPrestamo(prisma, existente, conUltimoMovPorSector(existente, await conReingreso(prisma, existente, data, body.reingreso)));
+  data = conAsignacion(existente, await conPrestamo(prisma, existente, conUltimoMovPorSector(existente, await conReingreso(prisma, existente, data, body.reingreso))));
   const cambios = registrosDeCambios(existente, data, session.user.name);
   const expediente = await prisma.expedienteResolucion.update({
     where: { id },

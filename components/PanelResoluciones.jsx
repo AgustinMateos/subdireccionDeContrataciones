@@ -5,7 +5,7 @@ import { X, Plus, Download, Trash2, Pencil, ArrowRight, Check, ChevronDown, Chev
 import * as XLSX from "xlsx";
 import { useAgentesResoluciones } from "./useAgentesResoluciones";
 import { ALERTA_ESTILO } from "@/lib/constants";
-import { alertaDias, diasEnSector } from "@/lib/diasEnSector";
+import { alertaDias, diasEnSector, inicioDiasEnSector, sinAsignar } from "@/lib/diasEnSector";
 import { fmtFecha } from "@/lib/utils";
 import { hoyLocalISO } from "@/lib/mesaEntradas";
 import { sumarDiasHabiles } from "@/lib/diasHabiles";
@@ -574,7 +574,8 @@ function InfoExpediente({ e, historial, irA }) {
         {pideMotivoResolucion(e.tipoResolucion) && <Dato label="Por qué no se adjudica" ancho>{e.motivoNoAdjudicacion}</Dato>}
         <Dato label="Estado de la resolución">{e.estado}</Dato>
         <Dato label="Días en el sector">
-          {dias != null && <span className={"inline-block text-sm font-medium px-2 py-0.5 rounded border " + ALERTA_ESTILO[alertaDias(dias)]}>{dias} día{dias !== 1 ? "s" : ""} (desde el {fecha(e.fechaIngreso || e.fechaUltimoMov)})</span>}
+          {dias != null && <span className={"inline-block text-sm font-medium px-2 py-0.5 rounded border " + ALERTA_ESTILO[alertaDias(dias)]}>{dias} día{dias !== 1 ? "s" : ""} (desde el {fecha(inicioDiasEnSector(e))})</span>}
+          {sinAsignar(e) && <span className="inline-block text-sm font-medium px-2 py-0.5 rounded border border-slate-300 bg-slate-50 text-slate-600">Sin asignar: los días corren desde que se asigna</span>}
         </Dato>
         <Dato label="Último movimiento">{e.fechaUltimoMov && fecha(e.fechaUltimoMov)}</Dato>
       </Bloque>
@@ -1228,7 +1229,7 @@ const ANCHOS_EXCEL = [14, 12, 40, 30, 30, 14, 10, 14, 10, 8, 18, 18, 14, 12, 16,
 const filaExcel = e => [
       expConPrefijo(e), fecha(e.fechaIngreso), e.objeto, e.fuero || "", e.organismo || "", e.tipoContratacion || "", e.numero || "",
       esFracasaAutoriza(e) ? e.autorizaTipo || "" : "", esFracasaAutoriza(e) ? e.autorizaNumero || "" : "",
-      diasEnSector(e) ?? "", e.tipoResolucion || "", e.estado || "", ETIQUETA_ESTADO_GENERAL[estadoGeneral(e)], fecha(e.fechaUltimoMov), e.sectorActual || "", e.agente || "",
+      diasEnSector(e) ?? (sinAsignar(e) ? "Sin asignar" : ""), e.tipoResolucion || "", e.estado || "", ETIQUETA_ESTADO_GENERAL[estadoGeneral(e)], fecha(e.fechaUltimoMov), e.sectorActual || "", e.agente || "",
       fecha(e.vencOfertas), e.inicioServicio || "", e.montos || "", e.observaciones || "", e.enPlanObras ? "SI (PLAN DE OBRAS)" : e.prioritario ? "SI" : "",
 ];
 
@@ -1498,7 +1499,7 @@ export default function PanelResoluciones({ sesion, mostrarToast, solapaInicial,
       celda: e => <td className="py-2.5 px-3 whitespace-nowrap"><ConAutoriza expediente={e} valor={e.tipoContratacion} autoriza={e.autorizaTipo} /></td> },
     { t: "Número",
       celda: e => <td className="py-2.5 px-3 whitespace-nowrap"><ConAutoriza expediente={e} valor={e.numero} autoriza={e.autorizaNumero} /></td> },
-    // Días en el sector con el semáforo (la fecha de ingreso, en la ficha).
+    // Días en el sector con el semáforo, desde la asignación (desde cuándo, en la ficha).
     { t: "Días en sector",
       celda: e => {
         const dias = diasEnSector(e);
@@ -1506,6 +1507,8 @@ export default function PanelResoluciones({ sesion, mostrarToast, solapaInicial,
           <td className="py-2.5 px-3">
             {dias != null ? (
               <span className={"text-[11px] font-medium px-2 py-0.5 rounded border whitespace-nowrap " + ALERTA_ESTILO[alertaDias(dias)]}>{dias} día{dias !== 1 ? "s" : ""}</span>
+            ) : sinAsignar(e) ? (
+              <span className="text-[11px] font-medium px-2 py-0.5 rounded border whitespace-nowrap border-slate-300 bg-slate-50 text-slate-500">Sin asignar</span>
             ) : "-"}
           </td>
         );
