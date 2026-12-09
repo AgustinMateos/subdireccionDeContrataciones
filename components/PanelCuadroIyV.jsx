@@ -228,6 +228,8 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
   const [enAnalisis, setEnAnalisis] = useState(false);
   // Solapa Presupuesto 2026: qué expedientes encuadran en cada título.
   const [enPresupuesto, setEnPresupuesto] = useState(false);
+  // Solapa Avisos: los servicios vigentes por vencer.
+  const [enAvisos, setEnAvisos] = useState(false);
   const [cruceRes, setCruceRes] = useState(null);
   const hoy = hoyLocalISO();
 
@@ -289,7 +291,7 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
   const tieneSituacion = !!campoIyV(hoja, "estado");
 
   function set(campo, valor) { setF(prev => ({ ...prev, [campo]: valor })); setPagina(0); }
-  function cambiarHoja(h) { setHoja(h); setEnAnalisis(false); setEnPresupuesto(false); setF(filtroVacio()); setPagina(0); }
+  function cambiarHoja(h) { setHoja(h); setEnAnalisis(false); setEnPresupuesto(false); setEnAvisos(false); setF(filtroVacio()); setPagina(0); }
   const hayFiltros = Object.entries(f).some(([k, v]) => v !== filtroVacio()[k]);
 
   const opciones = useMemo(() => {
@@ -407,38 +409,47 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-slate-900">Cuadro de Informática y Varios</h2>
-          <p className="text-xs text-slate-500">Servicios, provisiones (con los servicios temporales) y antecedentes del departamento.</p>
-        </div>
-        <AvisosVencimiento avisos={avisos} onAbrir={id => { setFichaBloque("vigente"); setFicha(id); }} />
+      <div>
+        <h2 className="text-lg font-semibold text-slate-900">Cuadro de Informática y Varios</h2>
+        <p className="text-xs text-slate-500">Servicios, provisiones (con los servicios temporales) y antecedentes del departamento.</p>
       </div>
 
       <div className="flex items-center gap-1 border-b border-slate-200 overflow-x-auto">
         {ORDEN_HOJAS_IYV.map(h => (
           <button key={h} type="button" onClick={() => cambiarHoja(h)}
             className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors flex items-center gap-1.5 whitespace-nowrap " +
-              (hoja === h && !enAnalisis && !enPresupuesto ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
+              (hoja === h && !enAnalisis && !enPresupuesto && !enAvisos ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
             {HOJAS_IYV[h].etiqueta}
             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 tabular-nums">
               {lista.filter(x => x.hoja === h).length}
             </span>
           </button>
         ))}
-        {MOSTRAR_ANALISIS && <button type="button" onClick={() => { setEnAnalisis(true); setEnPresupuesto(false); setF(filtroVacio()); setPagina(0); }}
+        <button type="button" onClick={() => { setEnAvisos(true); setEnAnalisis(false); setEnPresupuesto(false); setF(filtroVacio()); setPagina(0); }}
+          className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors flex items-center gap-1.5 whitespace-nowrap " +
+            (enAvisos ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
+          <Bell size={13} /> Avisos
+          {avisos.length > 0 && (
+            <span className={"text-[10px] font-semibold px-1.5 py-0.5 rounded-full text-white tabular-nums " + (avisos.some(a => a.dias < 0) ? "bg-red-600" : "bg-amber-500")}>
+              {avisos.length}
+            </span>
+          )}
+        </button>
+        {MOSTRAR_ANALISIS && <button type="button" onClick={() => { setEnAnalisis(true); setEnPresupuesto(false); setEnAvisos(false); setF(filtroVacio()); setPagina(0); }}
           className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap " +
             (enAnalisis ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
           Análisis
         </button>}
-        {MOSTRAR_PRESUPUESTO && <button type="button" onClick={() => { setEnPresupuesto(true); setEnAnalisis(false); setF(filtroVacio()); setPagina(0); }}
+        {MOSTRAR_PRESUPUESTO && <button type="button" onClick={() => { setEnPresupuesto(true); setEnAnalisis(false); setEnAvisos(false); setF(filtroVacio()); setPagina(0); }}
           className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors whitespace-nowrap " +
             (enPresupuesto ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
           Presupuesto {PRESUPUESTO_IYV.anio}
         </button>}
       </div>
 
-      {enPresupuesto ? (
+      {enAvisos ? (
+        <AvisosVencimiento avisos={avisos} onAbrir={id => { setFichaBloque("vigente"); setFicha(id); }} />
+      ) : enPresupuesto ? (
         <PresupuestoBienesDeUso cuadro="iyv" presupuesto={PRESUPUESTO_IYV} conAntecedentes archivo="informatica-y-varios-presupuesto" lista={contrataciones} resolucionesDeResoluciones={cruceAnalisis.resoluciones} onAbrir={id => { setFichaBloque(null); setFicha(String(id).split(":")[0]); }} />
       ) : enAnalisis ? (
         <AnalisisLicitaciones lista={contrataciones} motivosResoluciones={cruceAnalisis.motivos} resolucionesDeResoluciones={cruceAnalisis.resoluciones}
@@ -930,57 +941,57 @@ function textoProrroga(v) {
   return /^\d+$/.test(v.trim()) ? v.trim() + " meses" : v;
 }
 
-// Campana de avisos: los servicios vigentes que hay que renovar (un año
-// antes del fin si es licitación pública, 8 meses antes el resto; el fin
-// cuenta la prórroga). Tocar uno abre su ficha en el vigente.
+// Solapa Avisos: los servicios vigentes que hay que renovar (un año antes
+// del fin si es licitación pública, 8 meses antes el resto; el fin cuenta
+// la prórroga), primero los ya vencidos. Tocar uno abre su ficha en el vigente.
 function AvisosVencimiento({ avisos, onAbrir }) {
-  const [abierto, setAbierto] = useState(false);
-  const vencidos = avisos.filter(a => a.dias < 0).length;
-  return (
-    <div className="relative shrink-0">
-      <button type="button" onClick={() => setAbierto(v => !v)} title="Servicios vigentes por vencer"
-        className="relative flex items-center gap-1.5 px-3 py-2 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-medium">
-        <Bell size={16} /> Avisos
-        {avisos.length > 0 && (
-          <span className={"absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-semibold flex items-center justify-center tabular-nums " + (vencidos ? "bg-red-600" : "bg-amber-500")}>
-            {avisos.length > 99 ? "99+" : avisos.length}
-          </span>
-        )}
-      </button>
-      {abierto && (
-        <>
-          <div className="fixed inset-0 z-20" onClick={() => setAbierto(false)} />
-          <div className="absolute right-0 top-full mt-2 w-[440px] max-w-[calc(100vw-2rem)] max-h-[70vh] overflow-y-auto bg-white border border-slate-200 rounded-lg shadow-lg z-30">
-            <div className="px-4 py-2.5 border-b border-slate-100 sticky top-0 bg-white">
-              <p className="text-sm font-semibold text-slate-900">Servicios vigentes por vencer</p>
-              <p className="text-[11px] text-slate-500">Licitación pública: un año antes del fin. El resto: 8 meses antes. Con prórroga, el fin es el vencimiento más la prórroga.</p>
+  const vencidos = avisos.filter(a => a.dias < 0);
+  const porVencer = avisos.filter(a => a.dias >= 0);
+  const grupo = (titulo, lista, color) => lista.length > 0 && (
+    <div>
+      <div className={"px-5 py-2 border-b text-[11px] font-semibold uppercase tracking-wide " + color}>{titulo} ({lista.length})</div>
+      <ul>
+        {lista.map(a => (
+          <li key={a.id} onClick={() => onAbrir(a.id)} title="Ver la ficha"
+            className="px-5 py-3 border-b border-slate-100 last:border-0 cursor-pointer hover:bg-slate-50 flex flex-wrap items-start gap-x-6 gap-y-1">
+            <div className="min-w-0 flex-1 basis-80">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono text-sm font-semibold text-slate-900">{a.exp || "Sin N° de expediente"}</span>
+                <span className={"text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border " + (a.publica ? "border-violet-300 bg-violet-50 text-violet-800" : "border-slate-300 bg-slate-50 text-slate-600")}>
+                  {a.publica ? "Pública: aviso 1 año antes" : "Aviso 8 meses antes"}
+                </span>
+                {a.renovacion && <span className="text-[11px] text-sky-700">Renovación cargada: <span className="font-mono">{a.renovacion}</span></span>}
+              </div>
+              {(a.organismo || a.objeto) && <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{[a.organismo, a.objeto].filter(Boolean).join(" · ")}</p>}
+              {a.contratacion && <p className="text-[11px] text-slate-500 mt-0.5">{a.contratacion}</p>}
             </div>
-            {avisos.length === 0 ? (
-              <p className="px-4 py-6 text-sm text-slate-500">No hay servicios para renovar por ahora.</p>
-            ) : (
-              <ul>
-                {avisos.map(a => (
-                  <li key={a.id} onClick={() => { setAbierto(false); onAbrir(a.id); }} title="Ver la ficha"
-                    className="px-4 py-3 border-b border-slate-50 last:border-0 cursor-pointer hover:bg-slate-50">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-slate-900">{a.exp || "Sin N° de expediente"}</span>
-                      <span className={"text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border " + (a.publica ? "border-violet-300 bg-violet-50 text-violet-800" : "border-slate-300 bg-slate-50 text-slate-600")}>
-                        {a.publica ? "Pública" : "Otra contratación"}
-                      </span>
-                      <span className="ml-auto [&>span]:mt-0"><EtiquetaDias dias={a.dias} /></span>
-                    </div>
-                    {(a.organismo || a.objeto) && <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{[a.organismo, a.objeto].filter(Boolean).join(" · ")}</p>}
-                    <p className="text-[11px] text-slate-500 mt-1">
-                      {a.dias < 0 ? "Venció" : "Vence"} el {fmtFecha(a.fin)}
-                      {a.prorroga ? " (vencimiento " + fmtFecha(a.vence) + " + " + a.prorroga + " meses de prórroga)" : a.conProrroga ? " (tiene prórroga sin los meses cargados: no se suma)" : ""}
-                      {". Hay que renovar: se avisa desde el " + fmtFecha(a.desde) + "."}
-                    </p>
-                    {a.renovacion && <p className="text-[11px] text-sky-700 mt-0.5">Renovación cargada: <span className="font-mono">{a.renovacion}</span></p>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+            <div className="text-right shrink-0">
+              <p className="text-sm text-slate-900">{a.dias < 0 ? "Venció" : "Vence"} el <span className="font-medium">{fmtFecha(a.fin)}</span></p>
+              <p className="text-[11px] text-slate-500">
+                {a.prorroga ? "Vencimiento " + fmtFecha(a.vence) + " + " + a.prorroga + " meses de prórroga"
+                  : a.conProrroga ? "Tiene prórroga sin los meses cargados" : "Sin prórroga"}
+              </p>
+              <span className="inline-block [&>span]:ml-auto"><EtiquetaDias dias={a.dias} /></span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/60">
+        <h3 className="text-sm font-semibold text-slate-900">Servicios vigentes por vencer</h3>
+        <p className="text-[11px] text-slate-500">
+          Licitación pública: se avisa un año antes del fin. El resto de las contrataciones: 8 meses antes. Con prórroga, el fin es el vencimiento más los meses de prórroga.
+        </p>
+      </div>
+      {avisos.length === 0 ? (
+        <p className="px-5 py-10 text-center text-sm text-slate-500">No hay servicios para renovar por ahora.</p>
+      ) : (
+        <>
+          {grupo("Ya vencidos", vencidos, "bg-red-50 text-red-800 border-red-100")}
+          {grupo("Por vencer", porVencer, "bg-amber-50 text-amber-800 border-amber-100")}
         </>
       )}
     </div>
