@@ -12,7 +12,7 @@ import {
   mesesDeAtrasoIyV, etiquetaMesIyV, leerMotivosAtrasoIyV, unirMotivosAtrasoIyV, MOTIVOS_DEMORA_IYV, MOTIVOS_FRACASO_IYV, MOTIVOS_ATRASO_IYV,
   RESOLUCIONES_CONV_IYV, ENCUADRES_IYV, contratacionesIyV, RESOLUCION_DE_EXP_IYV, FRENADO_DE_EXP_IYV, resolucionesIyV, expDeBloqueIyV, siguienteSubidaIyV, TITULO_BLOQUE_IYV,
   ORDEN_BLOQUES_IYV, datoBloqueIyV,
-  PRORROGA_MESES_IYV, tieneProrrogaIyV, avisosVencimientoIyV,
+  PRORROGA_MESES_IYV, tieneProrrogaIyV, avisosVencimientoIyV, avisoVistoIyV,
 } from "@/lib/cuadroIyV";
 import Paginacion, { OPCIONES_POR_PAGINA } from "./Paginacion";
 import CampoOpciones from "./CampoOpciones";
@@ -286,6 +286,25 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
   const deLaHoja = useMemo(() => lista.filter(x => x.hoja === hoja), [lista, hoja]);
   // Servicios vigentes por vencer (ver avisosVencimientoIyV).
   const avisos = useMemo(() => avisosVencimientoIyV(lista, hoy), [lista, hoy]);
+  // Avisos ya vistos (tocados) por este usuario en este navegador:
+  // { id de la fila: fin }. El número de la solapa cuenta los que faltan ver.
+  const claveVistos = "iyv-avisos-vistos:" + (sesion?.email || "");
+  const [vistos, setVistos] = useState({});
+  useEffect(() => {
+    try { setVistos(JSON.parse(localStorage.getItem(claveVistos) || "{}") || {}); } catch { setVistos({}); }
+  }, [claveVistos]);
+  function marcarVistos(lista) {
+    setVistos(prev => {
+      const nuevos = { ...prev };
+      for (const a of lista) nuevos[a.id] = a.fin;
+      // Sin los de avisos que ya no están.
+      const vigentes = new Set(avisos.map(a => a.id));
+      for (const id of Object.keys(nuevos)) if (!vigentes.has(id)) delete nuevos[id];
+      try { localStorage.setItem(claveVistos, JSON.stringify(nuevos)); } catch {}
+      return nuevos;
+    });
+  }
+  const sinVer = avisos.filter(a => !avisoVistoIyV(vistos, a));
   const def = HOJAS_IYV[hoja];
   const tieneGrupo = !!campoIyV(hoja, "grupo");
   const tieneSituacion = !!campoIyV(hoja, "estado");
@@ -429,9 +448,9 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
           className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px transition-colors flex items-center gap-1.5 whitespace-nowrap " +
             (enAvisos ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
           <Bell size={13} /> Avisos
-          {avisos.length > 0 && (
-            <span className={"text-[10px] font-semibold px-1.5 py-0.5 rounded-full text-white tabular-nums " + (avisos.some(a => a.dias < 0) ? "bg-red-600" : "bg-amber-500")}>
-              {avisos.length}
+          {sinVer.length > 0 && (
+            <span title={sinVer.length + " sin ver de " + avisos.length} className={"text-[10px] font-semibold px-1.5 py-0.5 rounded-full text-white tabular-nums " + (sinVer.some(a => a.dias < 0) ? "bg-red-600" : "bg-amber-500")}>
+              {sinVer.length}
             </span>
           )}
         </button>
@@ -448,7 +467,8 @@ export default function PanelCuadroIyV({ sesion, mostrarToast }) {
       </div>
 
       {enAvisos ? (
-        <AvisosVencimiento avisos={avisos} onAbrir={id => { setFichaBloque("vigente"); setFicha(id); }} />
+        <AvisosVencimiento avisos={avisos} vistos={vistos} onMarcarVistos={marcarVistos}
+          onAbrir={a => { marcarVistos([a]); setFichaBloque("vigente"); setFicha(a.id); }} />
       ) : enPresupuesto ? (
         <PresupuestoBienesDeUso cuadro="iyv" presupuesto={PRESUPUESTO_IYV} conAntecedentes archivo="informatica-y-varios-presupuesto" lista={contrataciones} resolucionesDeResoluciones={cruceAnalisis.resoluciones} onAbrir={id => { setFichaBloque(null); setFicha(String(id).split(":")[0]); }} />
       ) : enAnalisis ? (
@@ -980,13 +1000,15 @@ function textoProrroga(v) {
 
 // Solapa Avisos: los servicios vigentes que hay que renovar (un año antes
 // del fin si es licitación pública, 8 meses antes el resto; el fin cuenta
-// la prórroga), primero los ya vencidos. Tocar uno abre su ficha en el vigente.
+// la prórroga), primero los ya vencidos. Los que tienen la renovación
+// cargada no aparecen. Tocar uno abre su ficha en el vigente y lo marca como
+// visto (deja de contar en el número de la solapa).
 // Filtros de la solapa Avisos.
-const FILTRO_AVISOS = { texto: "", contratacion: "", tipoServicio: "", agente: "", renovacion: "" };
+const FILTRO_AVISOS = { texto: "", contratacion: "", tipoServicio: "", agente: "", visto: "" };
 const CONTRATACION_AVISOS = ["Licitación pública", "Otras contrataciones"];
-const RENOVACION_AVISOS = ["Con renovación cargada", "Sin renovación cargada"];
+const VISTO_AVISOS = ["Sin ver", "Vistos"];
 
-function AvisosVencimiento({ avisos: todos, onAbrir }) {
+function AvisosVencimiento({ avisos: todos, vistos, onMarcarVistos, onAbrir }) {
   const [f, setF] = useState(FILTRO_AVISOS);
   // Grupos desplegados (los dos arrancan abiertos).
   const [cerrados, setCerrados] = useState({});
@@ -996,14 +1018,14 @@ function AvisosVencimiento({ avisos: todos, onAbrir }) {
   const avisos = todos.filter(a => {
     if (f.texto) {
       const q = norm(f.texto), qExp = expParaBuscar(f.texto);
-      const enTexto = [a.exp, a.objeto, a.organismo, a.contratacion, a.renovacion].some(x => norm(x).includes(q));
-      const enExp = qExp && [a.exp, a.renovacion].some(x => expParaBuscar(x).includes(qExp));
+      const enTexto = [a.exp, a.objeto, a.organismo, a.contratacion].some(x => norm(x).includes(q));
+      const enExp = qExp && expParaBuscar(a.exp).includes(qExp);
       if (!enTexto && !enExp) return false;
     }
     if (f.contratacion && a.publica !== (f.contratacion === CONTRATACION_AVISOS[0])) return false;
     if (f.tipoServicio && a.tipoServicio !== f.tipoServicio) return false;
     if (f.agente && a.agente !== f.agente) return false;
-    if (f.renovacion && !!a.renovacion !== (f.renovacion === RENOVACION_AVISOS[0])) return false;
+    if (f.visto && avisoVistoIyV(vistos, a) !== (f.visto === VISTO_AVISOS[1])) return false;
     return true;
   });
   const vencidos = avisos.filter(a => a.dias < 0);
@@ -1016,16 +1038,18 @@ function AvisosVencimiento({ avisos: todos, onAbrir }) {
         {titulo} ({lista.length})
       </button>
       {!cerrados[id] && <ul>
-        {lista.map(a => (
-          <li key={a.id} onClick={() => onAbrir(a.id)} title="Ver la ficha"
-            className="px-5 py-3 border-b border-slate-100 last:border-0 cursor-pointer hover:bg-slate-50 flex flex-wrap items-start gap-x-6 gap-y-1">
+        {lista.map(a => {
+          const visto = avisoVistoIyV(vistos, a);
+          return (
+          <li key={a.id} onClick={() => onAbrir(a)} title="Ver la ficha"
+            className={"px-5 py-3 border-b border-slate-100 last:border-0 cursor-pointer flex flex-wrap items-start gap-x-6 gap-y-1 " + (visto ? "opacity-60 hover:opacity-100 hover:bg-slate-50" : "bg-amber-50/30 hover:bg-slate-50")}>
             <div className="min-w-0 flex-1 basis-80">
               <div className="flex items-center gap-2 flex-wrap">
+                {!visto && <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" title="Sin ver" />}
                 <span className="font-mono text-sm font-semibold text-slate-900">{a.exp || "Sin N° de expediente"}</span>
                 <span className={"text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded border " + (a.publica ? "border-violet-300 bg-violet-50 text-violet-800" : "border-slate-300 bg-slate-50 text-slate-600")}>
                   {a.publica ? "Pública: aviso 1 año antes" : "Aviso 8 meses antes"}
                 </span>
-                {a.renovacion && <span className="text-[11px] text-sky-700">Renovación cargada: <span className="font-mono">{a.renovacion}</span></span>}
               </div>
               {(a.organismo || a.objeto) && <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{[a.organismo, a.objeto].filter(Boolean).join(" · ")}</p>}
               {a.contratacion && <p className="text-[11px] text-slate-500 mt-0.5">{a.contratacion}</p>}
@@ -1039,17 +1063,27 @@ function AvisosVencimiento({ avisos: todos, onAbrir }) {
               <span className="inline-block [&>span]:ml-auto"><EtiquetaDias dias={a.dias} /></span>
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>}
     </div>
   );
   return (
     <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
       <div className="px-5 py-3 border-b border-slate-100 bg-slate-50/60">
-        <h3 className="text-sm font-semibold text-slate-900">Servicios vigentes por vencer</h3>
-        <p className="text-[11px] text-slate-500">
-          Licitación pública: se avisa un año antes del fin. El resto de las contrataciones: 8 meses antes. Con prórroga, el fin es el vencimiento más los meses de prórroga.
-        </p>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">Servicios vigentes por vencer</h3>
+            <p className="text-[11px] text-slate-500">
+              Licitación pública: se avisa un año antes del fin. El resto de las contrataciones: 8 meses antes. Con prórroga, el fin es el vencimiento más los meses de prórroga. Los que ya tienen la renovación cargada no aparecen.
+            </p>
+          </div>
+          {todos.some(a => !avisoVistoIyV(vistos, a)) && (
+            <button type="button" onClick={() => onMarcarVistos(todos)} className="shrink-0 px-2.5 py-1 rounded-md border border-slate-300 bg-white text-[11px] font-medium text-slate-700 hover:bg-slate-50">
+              Marcar todos como vistos
+            </button>
+          )}
+        </div>
       </div>
       {todos.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-6 gap-2 px-5 py-3 border-b border-slate-100 items-center">
@@ -1060,7 +1094,7 @@ function AvisosVencimiento({ avisos: todos, onAbrir }) {
           <FiltroColumna valor={f.contratacion} etiqueta="Todas las contrataciones" opciones={CONTRATACION_AVISOS} onChange={v => set("contratacion", v)} />
           <FiltroColumna valor={f.tipoServicio} etiqueta="Informática y Varios" opciones={opcionesDe("tipoServicio", TIPOS_IYV)} onChange={v => set("tipoServicio", v)} />
           <FiltroColumna valor={f.agente} etiqueta="Todos los agentes" opciones={opcionesDe("agente", AGENTES_IYV)} onChange={v => set("agente", v)} />
-          <FiltroColumna valor={f.renovacion} etiqueta="Con y sin renovación" opciones={RENOVACION_AVISOS} onChange={v => set("renovacion", v)} />
+          <FiltroColumna valor={f.visto} etiqueta="Vistos y sin ver" opciones={VISTO_AVISOS} onChange={v => set("visto", v)} />
           {hayFiltros && (
             <div className="col-span-2 md:col-span-6 flex items-center justify-between text-[11px] text-slate-500">
               <span>{avisos.length} de {todos.length} avisos</span>
