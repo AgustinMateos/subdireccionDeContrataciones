@@ -237,6 +237,15 @@ export default function TopBar({ sesion, onLogout, busqueda, setBusqueda, vista,
         >
           <IconoMapa size={13} /> Mapa judicial
         </button>
+        {esInformaticaYVarios && (
+          <button
+            onClick={() => { setVista("custodiasPolicia"); setVariosAbierto(false); }}
+            className={"h-full px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 " +
+              (vista === "custodiasPolicia" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}
+          >
+            <Shield size={13} /> Policía
+          </button>
+        )}
         <button
           onClick={() => { setVista("listadoTelefonos"); setVariosAbierto(false); }}
           className={"h-full px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 " +

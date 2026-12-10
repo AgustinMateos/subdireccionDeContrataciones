@@ -102,6 +102,7 @@ import CotizadorPolicia from "./CotizadorPolicia";
 import CotizadorAvisos from "./CotizadorAvisos";
 import ListadoTelefonos from "./ListadoTelefonos";
 import MapaJudicial from "./MapaJudicial";
+import PanelCustodias from "./PanelCustodias";
 import RegistroCambios from "./RegistroCambios";
 import AgentesResoluciones from "./AgentesResoluciones";
 import PlanillaCotizacion from "./PlanillaCotizacion";
@@ -114,7 +115,7 @@ import { mismoExp } from "@/lib/numeroExpediente";
 
 const VISTAS_EXCLUSIVAS_INFORMATICA_Y_VARIOS = [
   "cotizadorTaquigrafico", "cotizadorPolicia", "cotizadorAvisos",
-  "informePoliciaAdicional", "informeOrganismos", "cuadroIyV",
+  "informePoliciaAdicional", "informeOrganismos", "cuadroIyV", "custodiasPolicia",
 ];
 
 const VISTAS_EXCLUIDAS_MESA_DE_ENTRADAS = ["aperturas", "informeServicios", "expedienteDetalle"];
@@ -884,6 +885,8 @@ export default function App() {
           />
         ) : vistaEfectiva === "mapaJudicial" ? (
           <MapaJudicial />
+        ) : vistaEfectiva === "custodiasPolicia" ? (
+          <PanelCustodias sesion={sesion} mostrarToast={mostrarToast} />
         ) : vistaEfectiva === "cotizadorTaquigrafico" ? (
           <CotizadorTaquigrafico sesion={sesion} mostrarToast={mostrarToast} expedientes={expedientes} onVincular={vincularCotizacionAExpediente} />
         ) : vistaEfectiva === "cotizadorPolicia" ? (

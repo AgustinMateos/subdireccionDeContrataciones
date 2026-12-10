@@ -723,3 +723,26 @@ model TituloPresupuesto {
 
   @@unique([cuadro, anio, clave])
 }
+
+// ---------- Custodias de Policía (Informática y Varios) ----------
+// Servicios de custodia de una fuerza (`fuerza`: "PNA" = Prefectura Naval
+// Argentina) en juzgados y tribunales: la planilla "Custodias Organizado".
+// `franjas`: [{ horario, modalidad }] (un servicio puede tener varias, ej.
+// hábiles y fines de semana); `personal`: uno por línea. Los cambios van
+// al registro de auditoría (panel "custodias"). Ver lib/custodiasPolicia.js.
+model CustodiaPolicia {
+  id            String   @id @default(cuid())
+  fuerza        String   @default("PNA")
+  orden         Int      @default(0)
+  beneficiario  String
+  domicilio     String?
+  responsable   String?
+  franjas       Json
+  personal      String?
+  notas         String?
+  fojas         String?
+  creadoEn      DateTime @default(now())
+  actualizadoEn DateTime @updatedAt
+
+  @@index([fuerza])
+}
