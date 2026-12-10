@@ -746,3 +746,19 @@ model CustodiaPolicia {
 
   @@index([fuerza])
 }
+
+// Contrato anual de las custodias (control de módulos de la solapa
+// Policía): período, expediente y el valor del módulo de cada mes
+// ({ "2026-01": 45000 }). Uno por fuerza y año.
+model ContratoCustodia {
+  id            String   @id @default(cuid())
+  fuerza        String   @default("PNA")
+  anio          Int
+  desde         String // YYYY-MM-DD
+  hasta         String
+  expediente    String?
+  valoresPorMes Json
+  actualizadoEn DateTime @updatedAt
+
+  @@unique([fuerza, anio])
+}

@@ -1,15 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Download, Search, X, Pencil, Trash2, Shield } from "lucide-react";
+import { Plus, Download, Search, X, Pencil, Trash2, Shield, List, Calculator } from "lucide-react";
 import * as XLSX from "xlsx";
 import { hoyLocalISO } from "@/lib/mesaEntradas";
 import { puedeEditarIyV, puedeEliminarIyV } from "@/lib/cuadroIyV";
-import { FUERZAS_CUSTODIA, FUERZA_CUSTODIA, DESTINO_CUSTODIAS, MODALIDADES_CUSTODIA, personalDeCustodia } from "@/lib/custodiasPolicia";
+import { FUERZAS_CUSTODIA, FUERZA_CUSTODIA, DESTINO_CUSTODIAS, MODALIDADES_CUSTODIA, PERIODICIDADES_CUSTODIA, ETIQUETA_PERIODICIDAD, personalDeCustodia, inferirFranja } from "@/lib/custodiasPolicia";
+import ModulosCustodias from "./ModulosCustodias";
 
 const norm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const CLASE_INPUT = "w-full text-sm bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 focus:outline-none focus:border-slate-500 placeholder:text-slate-400";
-const vacia = () => ({ beneficiario: "", domicilio: "", responsable: "", franjas: [{ horario: "", modalidad: "" }], personal: "", notas: "", fojas: "" });
+const franjaVacia = () => ({ horario: "", modalidad: "", periodicidad: "lv_habiles", modulos: "", efectivos: "1" });
+const vacia = () => ({ beneficiario: "", domicilio: "", responsable: "", franjas: [franjaVacia()], personal: "", notas: "", fojas: "" });
+const fmtNum = n => Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 1 });
 
 async function enviar(url, method, body) {
   try {
@@ -26,15 +29,15 @@ async function enviar(url, method, body) {
 // demás columnas, solo en la primera de cada servicio).
 function exportarExcel(custodias) {
   const filas = [["SERVICIOS DE CUSTODIA - " + FUERZAS_CUSTODIA[FUERZA_CUSTODIA].toUpperCase() + " - Destino: " + DESTINO_CUSTODIAS],
-    ["N°", "Beneficiario", "Domicilio", "Juez / Responsable", "Horario y Cobertura", "Modalidad", "Personal Asignado", "Notas / Observaciones", "Fs / Ref."]];
+    ["N°", "Beneficiario", "Domicilio", "Juez / Responsable", "Horario y Cobertura", "Modalidad", "Periodicidad", "Módulos por día", "Efectivos", "Personal Asignado", "Notas / Observaciones", "Fs / Ref."]];
   custodias.forEach((c, i) => {
     const franjas = c.franjas?.length ? c.franjas : [{ horario: "", modalidad: "" }];
     franjas.forEach((f, j) => filas.push(j === 0
-      ? [i + 1, c.beneficiario, c.domicilio || "", c.responsable || "", f.horario, f.modalidad, personalDeCustodia(c).map(p => "• " + p).join("\n"), c.notas || "", c.fojas || ""]
-      : ["", "", "", "", f.horario, f.modalidad, "", "", ""]));
+      ? [i + 1, c.beneficiario, c.domicilio || "", c.responsable || "", f.horario, f.modalidad, ETIQUETA_PERIODICIDAD[f.periodicidad] || "", f.modulos ?? "", f.efectivos ?? "", personalDeCustodia(c).map(p => "• " + p).join("\n"), c.notas || "", c.fojas || ""]
+      : ["", "", "", "", f.horario, f.modalidad, ETIQUETA_PERIODICIDAD[f.periodicidad] || "", f.modulos ?? "", f.efectivos ?? "", "", "", ""]));
   });
   const ws = XLSX.utils.aoa_to_sheet(filas);
-  ws["!cols"] = [6, 40, 34, 26, 42, 30, 36, 30, 10].map(wch => ({ wch }));
+  ws["!cols"] = [6, 40, 34, 26, 42, 30, 26, 10, 10, 36, 30, 10].map(wch => ({ wch }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Custodias");
   XLSX.writeFile(wb, "custodias-prefectura-" + hoyLocalISO() + ".xlsx");
@@ -53,6 +56,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
   // Resultado de una eliminación: null | { ok, mensaje }
   const [resultado, setResultado] = useState(null);
   const [eliminando, setEliminando] = useState(false);
+  const [solapa, setSolapa] = useState("listado"); // "listado" | "modulos"
 
   useEffect(() => {
     let activo = true;
@@ -105,6 +109,18 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
         <p className="text-xs text-slate-500">Servicios de custodia · Destino: {DESTINO_CUSTODIAS}</p>
       </div>
 
+      <div className="flex items-center gap-1 border-b border-slate-200">
+        {[["listado", "Custodias", List], ["modulos", "Módulos y montos", Calculator]].map(([k, etiqueta, Icono]) => (
+          <button key={k} type="button" onClick={() => setSolapa(k)}
+            className={"px-3 py-2 text-xs font-medium border-b-2 -mb-px flex items-center gap-1.5 " + (solapa === k ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}>
+            <Icono size={13} /> {etiqueta}
+          </button>
+        ))}
+      </div>
+
+      {solapa === "modulos" ? (
+        <ModulosCustodias custodias={lista} puedeEditar={puedeEditar} mostrarToast={mostrarToast} />
+      ) : (
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="flex items-center justify-between gap-2 px-5 py-2.5 border-b border-slate-100 bg-slate-50/60 flex-wrap">
           <div>
@@ -157,6 +173,11 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
                         <li key={i}>
                           <span className="block whitespace-pre-line">{f.horario || "-"}</span>
                           {f.modalidad && <span className="inline-block mt-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded border border-sky-200 bg-sky-50 text-sky-800">{f.modalidad}</span>}
+                          {f.modulos != null && (
+                            <span className="block mt-0.5 text-[10px] text-slate-500">
+                              {ETIQUETA_PERIODICIDAD[f.periodicidad]} · {fmtNum(f.modulos)} mód/día{f.efectivos > 1 ? " × " + f.efectivos + " efectivos" : ""}
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -182,6 +203,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
           </table>
         </div>
       </div>
+      )}
 
       {ficha && <FichaCustodia key={ficha === "nueva" ? "nueva" : ficha.id} inicial={ficha === "nueva" ? null : ficha} onCerrar={() => setFicha(null)} onGuardar={guardar} />}
 
@@ -220,7 +242,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
 // Alta o edición de una custodia: datos del destino, las franjas (horario
 // y modalidad, una o varias) y el personal asignado (uno por línea).
 function FichaCustodia({ inicial, onCerrar, onGuardar }) {
-  const [d, setD] = useState(() => (inicial ? { ...vacia(), ...inicial, franjas: inicial.franjas?.length ? inicial.franjas.map(f => ({ ...f })) : vacia().franjas, personal: personalDeCustodia(inicial).join("\n") } : vacia()));
+  const [d, setD] = useState(() => (inicial ? { ...vacia(), ...inicial, franjas: inicial.franjas?.length ? inicial.franjas.map(f => ({ ...franjaVacia(), ...f, modulos: f.modulos != null ? String(f.modulos) : "", efectivos: f.efectivos != null ? String(f.efectivos) : "1" })) : vacia().franjas, personal: personalDeCustodia(inicial).join("\n") } : vacia()));
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
   const set = (k, v) => setD(prev => ({ ...prev, [k]: v }));
@@ -262,19 +284,40 @@ function FichaCustodia({ inicial, onCerrar, onGuardar }) {
           </div>
 
           <div>
-            <p className="text-xs font-medium text-slate-600 mb-1.5">Horario, cobertura y modalidad</p>
+            <p className="text-xs font-medium text-slate-600 mb-1.5">Horario, cobertura y modalidad <span className="font-normal text-slate-400">(1 módulo = 4 horas; si dejás vacíos los módulos, se calculan del horario)</span></p>
             <div className="space-y-2">
-              {d.franjas.map((f, i) => (
-                <div key={i} className="grid grid-cols-1 md:grid-cols-[1fr_260px_auto] gap-2 items-start">
-                  <textarea value={f.horario} onChange={e => setFranja(i, "horario", e.target.value)} rows={1} placeholder="Lunes a viernes: 13:30 a 21:30" className={CLASE_INPUT + " resize-y"} />
-                  <input value={f.modalidad} onChange={e => setFranja(i, "modalidad", e.target.value)} list="modalidades-custodia" placeholder="Modalidad" className={CLASE_INPUT} />
-                  <button type="button" onClick={() => setD(prev => ({ ...prev, franjas: prev.franjas.length > 1 ? prev.franjas.filter((_, j) => j !== i) : [{ horario: "", modalidad: "" }] }))}
-                    title="Quitar esta franja" className="p-2 rounded-md hover:bg-slate-100 text-slate-500 justify-self-start"><X size={16} /></button>
-                </div>
-              ))}
+              {d.franjas.map((f, i) => {
+                const auto = inferirFranja(f, d.franjas);
+                return (
+                  <div key={i} className="border border-slate-200 rounded-lg p-2.5 space-y-2 bg-slate-50/40">
+                    <div className="grid grid-cols-1 md:grid-cols-[1fr_260px_auto] gap-2 items-start">
+                      <textarea value={f.horario} onChange={e => setFranja(i, "horario", e.target.value)} rows={1} placeholder="Lunes a viernes: 13:30 a 21:30" className={CLASE_INPUT + " resize-y"} />
+                      <input value={f.modalidad} onChange={e => setFranja(i, "modalidad", e.target.value)} list="modalidades-custodia" placeholder="Modalidad" className={CLASE_INPUT} />
+                      <button type="button" onClick={() => setD(prev => ({ ...prev, franjas: prev.franjas.length > 1 ? prev.franjas.filter((_, j) => j !== i) : [franjaVacia()] }))}
+                        title="Quitar esta franja" className="p-2 rounded-md hover:bg-slate-100 text-slate-500 justify-self-start"><X size={16} /></button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px_110px] gap-2">
+                      <label className="block">
+                        <span className="text-[11px] text-slate-500">Periodicidad</span>
+                        <select value={f.periodicidad || "lv_habiles"} onChange={e => setFranja(i, "periodicidad", e.target.value)} className={CLASE_INPUT + " mt-0.5 py-1.5"}>
+                          {PERIODICIDADES_CUSTODIA.map(p => <option key={p.key} value={p.key}>{p.label}</option>)}
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] text-slate-500">Módulos por día</span>
+                        <input type="number" min="0" step="0.5" value={f.modulos} onChange={e => setFranja(i, "modulos", e.target.value)} placeholder={"Auto: " + auto.modulos} className={CLASE_INPUT + " mt-0.5 py-1.5"} />
+                      </label>
+                      <label className="block">
+                        <span className="text-[11px] text-slate-500">Efectivos</span>
+                        <input type="number" min="1" step="1" value={f.efectivos} onChange={e => setFranja(i, "efectivos", e.target.value)} className={CLASE_INPUT + " mt-0.5 py-1.5"} />
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
             <datalist id="modalidades-custodia">{MODALIDADES_CUSTODIA.map(m => <option key={m} value={m} />)}</datalist>
-            <button type="button" onClick={() => setD(prev => ({ ...prev, franjas: [...prev.franjas, { horario: "", modalidad: "" }] }))}
+            <button type="button" onClick={() => setD(prev => ({ ...prev, franjas: [...prev.franjas, franjaVacia()] }))}
               className="mt-2 flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"><Plus size={13} /> Agregar otra franja (ej. fines de semana)</button>
           </div>
 

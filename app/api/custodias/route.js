@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sesionCuadroIyV, puedeEditar } from "@/lib/cuadroIyVServidor";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { FUERZA_CUSTODIA, datosCustodia, faltaEnCustodia } from "@/lib/custodiasPolicia";
+import { FUERZA_CUSTODIA, datosCustodia, faltaEnCustodia, faltanModulos, completarFranjas } from "@/lib/custodiasPolicia";
 
 // Custodias de Prefectura Naval Argentina (solapa Policía de Informática y
 // Varios), en el orden de la planilla.
@@ -12,6 +12,13 @@ export async function GET() {
     where: { fuerza: FUERZA_CUSTODIA },
     orderBy: [{ orden: "asc" }, { creadoEn: "asc" }],
   });
+  // Una sola vez: a las franjas cargadas antes del control de módulos se
+  // les completan periodicidad, módulos por día y efectivos (deducidos del
+  // horario; después se corrigen desde la ficha).
+  for (const c of custodias.filter(faltanModulos)) {
+    c.franjas = completarFranjas(c.franjas);
+    await prisma.custodiaPolicia.update({ where: { id: c.id }, data: { franjas: c.franjas } });
+  }
   return NextResponse.json({ custodias });
 }
 
