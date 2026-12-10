@@ -27,11 +27,15 @@ const COLUMNAS = {
     claves: [...SERVICIO, ...VIGENTE, "ultimoMov", "sector", "estadoConvocatoria", "observaciones", ...CONTINUIDAD,
       "rExp", "rContratacion", "rMontoPesos", "rMontoUsd", "rInicio", "rVencimiento", "rOcResol", "rAdjudicatario", "rProrrogaMeses",
       "rUltimoMov", "rSector", "rEstadoConvocatoria", SALTEAR, "rObservaciones"],
+    // Las planillas sin "Monto USD" (vigente y renovación): se sacan esas claves.
+    sinColumna: { fila: 1, claves: { montoUsd: /usd/i, rMontoUsd: /usd/i } },
   },
+  // Las planillas más nuevas no tienen la columna "MONTO USD".
   "Prov. Informatica y Varios": {
     hoja: "provisiones", desde: 1,
     claves: ["tipoServicio", "agente", "exp", "fuero", "objeto", "destinatario", "montoPesos", "montoUsd", "encuadre", "oc",
       "ultimoMov", SALTEAR, "sector", "etapa", "observaciones", "salida", "estado"],
+    sinColumna: { fila: 0, claves: { montoUsd: /usd/i } },
   },
   // Los servicios temporales van a Provisiones (después de las provisiones).
   " Servicios Temporales": {
@@ -67,10 +71,18 @@ function completarCombinadas(ws) {
   }
 }
 
+// Claves que salen de separar "OC/Resol." (separarOcResolIyV).
+const DERIVADAS = {
+  ocResol: ["ordenCompra", "resolAdj"], cOcResol: ["cOrdenCompra", "cResolAdj"], rOcResol: ["rOrdenCompra", "rResolAdj"], oc: ["resolAdj"],
+};
+
+// Filas de la planilla y, por solapa del cuadro, las claves que la
+// planilla trae (para saber qué conservar de lo cargado en el sistema).
 function leerCuadro(ruta) {
   const wb = XLSX.readFile(ruta);
   const filas = [];
   const faltan = [];
+  const clavesPorHoja = {};
   for (const [nombre, def] of Object.entries(COLUMNAS)) {
     const ws = wb.Sheets[nombre];
     if (!ws) { faltan.push(nombre); continue; }
@@ -78,9 +90,21 @@ function leerCuadro(ruta) {
     // Desde la primera fila del rango, sea cual sea (antecedentes empieza en A2).
     const rango = XLSX.utils.decode_range(ws["!ref"]);
     const datos = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "", raw: false, range: { s: { r: 0, c: 0 }, e: rango.e } });
+    // Si el encabezado de la columna de una de esas claves no es el
+    // esperado (la planilla no tiene esa columna), se saca la clave.
+    let claves = def.claves;
+    if (def.sinColumna) {
+      const sacar = new Set(Object.entries(def.sinColumna.claves)
+        .map(([k, re]) => [def.claves.indexOf(k), re])
+        .filter(([col, re]) => col >= 0 && !re.test(String(datos[def.sinColumna.fila]?.[col] || "")))
+        .map(([col]) => col));
+      claves = def.claves.filter((_, i) => !sacar.has(i));
+    }
+    const set = clavesPorHoja[def.hoja] || (clavesPorHoja[def.hoja] = new Set());
+    for (const k of claves) if (k) { set.add(k); (DERIVADAS[k] || []).forEach(x => set.add(x)); }
     datos.slice(def.desde).forEach((fila, i) => {
       const d = {};
-      def.claves.forEach((k, col) => {
+      claves.forEach((k, col) => {
         if (!k) return;
         const v = String(fila[col] ?? "").replace(/\r\n/g, "\n").trim();
         if (vacio(v)) return;
@@ -90,7 +114,7 @@ function leerCuadro(ruta) {
       filas.push({ hoja: def.hoja, orden: (def.ordenDesde || 0) + i, datos: d });
     });
   }
-  return { filas, faltan };
+  return { filas, faltan, clavesPorHoja };
 }
 
 async function main() {
@@ -100,7 +124,7 @@ async function main() {
   if (!ruta) throw new Error("Falta la ruta de la planilla");
 
   const lib = await import("../lib/cuadroIyV.js");
-  const { datosFilaIyV, ORDEN_HOJAS_IYV } = lib;
+  const { datosFilaIyV, separarOcResolIyV, ORDEN_HOJAS_IYV } = lib;
   const { filas: leidas, faltan } = leerCuadro(ruta);
   // Mismo filtro que el sistema: solo claves de la hoja, N° normalizados.
   // Las observaciones van al historial por N° de expediente.
@@ -108,6 +132,8 @@ async function main() {
   const vistas = new Set();
   const filas = leidas.map(f => {
     const id = randomUUID();
+    // "OC/Resol." se separa antes de filtrar por los campos de la solapa.
+    f = { ...f, datos: separarOcResolIyV(f.hoja, f.datos) || f.datos };
     const conExp = { ...f.datos, ...datosFilaIyV(f.hoja, f.datos) };
     for (const o of observacionesDeFila(lib, { id, hoja: f.hoja }, conExp)) {
       if (vistas.has(o.clave + "\n" + o.texto)) continue;
