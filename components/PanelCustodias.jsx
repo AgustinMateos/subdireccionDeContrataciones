@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Plus, Download, Search, X, Pencil, Trash2, Shield, List, Calculator } from "lucide-react";
 import * as XLSX from "xlsx";
 import { hoyLocalISO } from "@/lib/mesaEntradas";
 import { puedeEditarIyV, puedeEliminarIyV } from "@/lib/cuadroIyV";
-import { FUERZAS_CUSTODIA, FUERZA_CUSTODIA, DESTINO_CUSTODIAS, MODALIDADES_CUSTODIA, PERIODICIDADES_CUSTODIA, ETIQUETA_PERIODICIDAD, personalDeCustodia, inferirFranja } from "@/lib/custodiasPolicia";
+import { FUERZAS_CUSTODIA, CLAVES_FUERZA_CUSTODIA, MODALIDADES_CUSTODIA, PERIODICIDADES_CUSTODIA, ETIQUETA_PERIODICIDAD, personalDeCustodia, inferirFranja } from "@/lib/custodiasPolicia";
 import ModulosCustodias from "./ModulosCustodias";
 
 const norm = s => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const CLASE_INPUT = "w-full text-sm bg-white border border-slate-300 rounded-md px-3 py-2 text-slate-900 focus:outline-none focus:border-slate-500 placeholder:text-slate-400";
 const franjaVacia = () => ({ horario: "", modalidad: "", periodicidad: "lv_habiles", modulos: "", efectivos: "1" });
-const vacia = () => ({ beneficiario: "", domicilio: "", responsable: "", franjas: [franjaVacia()], personal: "", notas: "", fojas: "" });
+const vacia = () => ({ beneficiario: "", grupo: "", domicilio: "", responsable: "", franjas: [franjaVacia()], personal: "", notas: "", fojas: "" });
 const fmtNum = n => Number(n || 0).toLocaleString("es-AR", { maximumFractionDigits: 1 });
 
 async function enviar(url, method, body) {
@@ -27,26 +27,58 @@ async function enviar(url, method, body) {
 
 // Excel con el formato de la planilla: una fila por franja horaria (las
 // demás columnas, solo en la primera de cada servicio).
-function exportarExcel(custodias) {
-  const filas = [["SERVICIOS DE CUSTODIA - " + FUERZAS_CUSTODIA[FUERZA_CUSTODIA].toUpperCase() + " - Destino: " + DESTINO_CUSTODIAS],
-    ["N°", "Beneficiario", "Domicilio", "Juez / Responsable", "Horario y Cobertura", "Modalidad", "Periodicidad", "Módulos por día", "Efectivos", "Personal Asignado", "Notas / Observaciones", "Fs / Ref."]];
-  custodias.forEach((c, i) => {
+function exportarExcel(custodias, fuerza) {
+  const conSecciones = custodias.some(c => c.grupo);
+  const filas = [[FUERZAS_CUSTODIA[fuerza].nombre.toUpperCase() + " - " + FUERZAS_CUSTODIA[fuerza].descripcion],
+    [...(conSecciones ? ["Sección"] : []), "N°", "Beneficiario", "Domicilio", "Juez / Responsable", "Horario y Cobertura", "Modalidad", "Periodicidad", "Módulos por día", "Efectivos", "Personal Asignado", "Notas / Observaciones", "Fs / Ref."]];
+  custodias.forEach(c => {
     const franjas = c.franjas?.length ? c.franjas : [{ horario: "", modalidad: "" }];
-    franjas.forEach((f, j) => filas.push(j === 0
+    const i = numeroEnSeccion(custodias, c) - 1;
+    franjas.forEach((f, j) => filas.push([...(conSecciones ? [j === 0 ? c.grupo || "" : ""] : []), ...(j === 0
       ? [i + 1, c.beneficiario, c.domicilio || "", c.responsable || "", f.horario, f.modalidad, ETIQUETA_PERIODICIDAD[f.periodicidad] || "", f.modulos ?? "", f.efectivos ?? "", personalDeCustodia(c).map(p => "• " + p).join("\n"), c.notas || "", c.fojas || ""]
-      : ["", "", "", "", f.horario, f.modalidad, ETIQUETA_PERIODICIDAD[f.periodicidad] || "", f.modulos ?? "", f.efectivos ?? "", "", "", ""]));
+      : ["", "", "", "", f.horario, f.modalidad, ETIQUETA_PERIODICIDAD[f.periodicidad] || "", f.modulos ?? "", f.efectivos ?? "", "", "", ""])]));
   });
   const ws = XLSX.utils.aoa_to_sheet(filas);
-  ws["!cols"] = [6, 40, 34, 26, 42, 30, 26, 10, 10, 36, 30, 10].map(wch => ({ wch }));
+  ws["!cols"] = [...(conSecciones ? [36] : []), 6, 40, 34, 26, 42, 30, 26, 10, 10, 36, 30, 10].map(wch => ({ wch }));
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Custodias");
-  XLSX.writeFile(wb, "custodias-prefectura-" + hoyLocalISO() + ".xlsx");
+  XLSX.writeFile(wb, "custodias-" + fuerza.toLowerCase() + "-" + hoyLocalISO() + ".xlsx");
 }
 
-// Solapa Policía de Informática y Varios: las custodias de Prefectura Naval
-// Argentina en juzgados y tribunales (la planilla "Custodias Organizado"),
-// con alta, edición y baja.
+// N° de la custodia dentro de su sección (la planilla numera cada una
+// desde 1).
+export function numeroEnSeccion(lista, c) {
+  return lista.filter(x => (x.grupo || "") === (c.grupo || "")).indexOf(c) + 1;
+}
+
+// Solapa Policía de Informática y Varios: una solapa por fuerza
+// (Prefectura Naval Argentina, Policía de la Ciudad), cada una con sus
+// custodias y el control de módulos de su contrato anual.
 export default function PanelCustodias({ sesion, mostrarToast }) {
+  const [fuerza, setFuerza] = useState(CLAVES_FUERZA_CUSTODIA[0]);
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><Shield size={18} /> Policía</h2>
+        <p className="text-xs text-slate-500">{FUERZAS_CUSTODIA[fuerza].descripcion}</p>
+      </div>
+      <div className="flex items-center gap-2 flex-wrap">
+        {CLAVES_FUERZA_CUSTODIA.map(k => (
+          <button key={k} type="button" onClick={() => setFuerza(k)}
+            className={"px-4 py-2 rounded-lg text-sm font-medium border transition-colors " + (fuerza === k ? "bg-slate-900 border-slate-900 text-white" : "bg-white border-slate-300 text-slate-600 hover:bg-slate-50")}>
+            {FUERZAS_CUSTODIA[k].nombre}
+          </button>
+        ))}
+      </div>
+      <CustodiasDeFuerza key={fuerza} fuerza={fuerza} sesion={sesion} mostrarToast={mostrarToast} />
+    </div>
+  );
+}
+
+// Las custodias de una fuerza (para Prefectura, la planilla "Custodias
+// Organizado"; para la Ciudad, "Seguridad - Calles varias"), con alta,
+// edición y baja, y el control de módulos.
+function CustodiasDeFuerza({ fuerza, sesion, mostrarToast }) {
   const puedeEditar = puedeEditarIyV(sesion);
   const puedeEliminar = puedeEliminarIyV(sesion);
   const [custodias, setCustodias] = useState(null);
@@ -60,7 +92,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
 
   useEffect(() => {
     let activo = true;
-    fetch("/api/custodias").then(async r => {
+    fetch("/api/custodias?fuerza=" + fuerza).then(async r => {
       const data = await r.json().catch(() => ({}));
       if (!activo) return;
       if (!r.ok) { setCustodias([]); mostrarToast(data.error || "No se pudieron cargar las custodias"); return; }
@@ -71,7 +103,12 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const lista = custodias || [];
+  // Juntas por sección, en el orden en que aparece cada una.
+  const lista = useMemo(() => {
+    const todas = custodias || [];
+    const orden = [...new Set(todas.map(c => c.grupo || ""))];
+    return [...todas].sort((x, y) => orden.indexOf(x.grupo || "") - orden.indexOf(y.grupo || ""));
+  }, [custodias]);
   const filtradas = useMemo(() => {
     const q = norm(texto.trim());
     if (!q) return lista;
@@ -81,7 +118,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
 
   async function guardar(datos) {
     const nueva = ficha === "nueva";
-    const data = await enviar(nueva ? "/api/custodias" : "/api/custodias/" + ficha.id, nueva ? "POST" : "PUT", datos);
+    const data = await enviar(nueva ? "/api/custodias" : "/api/custodias/" + ficha.id, nueva ? "POST" : "PUT", { ...datos, fuerza });
     if (data.error) return data;
     setCustodias(prev => (nueva ? [...prev, data.custodia] : prev.map(c => (c.id === data.custodia.id ? data.custodia : c))));
     setFicha(null);
@@ -104,11 +141,6 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2"><Shield size={18} /> Policía</h2>
-        <p className="text-xs text-slate-500">Servicios de custodia · Destino: {DESTINO_CUSTODIAS}</p>
-      </div>
-
       <div className="flex items-center gap-1 border-b border-slate-200">
         {[["listado", "Custodias", List], ["modulos", "Módulos y montos", Calculator]].map(([k, etiqueta, Icono]) => (
           <button key={k} type="button" onClick={() => setSolapa(k)}
@@ -119,12 +151,12 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
       </div>
 
       {solapa === "modulos" ? (
-        <ModulosCustodias custodias={lista} puedeEditar={puedeEditar} mostrarToast={mostrarToast} />
+        <ModulosCustodias fuerza={fuerza} custodias={lista} puedeEditar={puedeEditar} mostrarToast={mostrarToast} />
       ) : (
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="flex items-center justify-between gap-2 px-5 py-2.5 border-b border-slate-100 bg-slate-50/60 flex-wrap">
           <div>
-            <h3 className="text-sm font-semibold text-slate-900">{FUERZAS_CUSTODIA[FUERZA_CUSTODIA]}</h3>
+            <h3 className="text-sm font-semibold text-slate-900">{FUERZAS_CUSTODIA[fuerza].nombre}</h3>
             <span className="text-[11px] text-slate-500">{texto ? filtradas.length + " de " + lista.length : lista.length} servicio{lista.length !== 1 ? "s" : ""} de custodia</span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -132,7 +164,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
               <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
               <input value={texto} onChange={e => setTexto(e.target.value)} placeholder="Buscar juzgado, juez, personal..." className={CLASE_INPUT + " text-xs py-1.5 pl-7"} />
             </div>
-            <button type="button" onClick={() => exportarExcel(filtradas)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50">
+            <button type="button" onClick={() => exportarExcel(filtradas, fuerza)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50">
               <Download size={14} /> Exportar a Excel
             </button>
             {puedeEditar && (
@@ -161,9 +193,13 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
             <tbody>
               {filtradas.length === 0 ? (
                 <tr><td colSpan={9} className="py-10 text-center text-sm text-slate-500">{lista.length ? "No hay custodias con esa búsqueda." : "Todavía no hay custodias cargadas."}</td></tr>
-              ) : filtradas.map(c => (
-                <tr key={c.id} className="border-b border-slate-50 align-top text-xs text-slate-700 hover:bg-slate-50/60">
-                  <td className="py-2.5 px-3 font-semibold text-slate-400 tabular-nums">{lista.indexOf(c) + 1}</td>
+              ) : filtradas.map((c, i) => (
+                <Fragment key={c.id}>
+                {c.grupo && (c.grupo || "") !== (filtradas[i - 1]?.grupo || "") && (
+                  <tr className="bg-slate-100/70 border-b border-slate-200"><td colSpan={9} className="py-1.5 px-3 text-[11px] font-semibold text-slate-700 uppercase tracking-wide">{c.grupo}</td></tr>
+                )}
+                <tr className="border-b border-slate-50 align-top text-xs text-slate-700 hover:bg-slate-50/60">
+                  <td className="py-2.5 px-3 font-semibold text-slate-400 tabular-nums">{numeroEnSeccion(lista, c)}</td>
                   <td className="py-2.5 px-3 font-medium text-slate-900 min-w-[200px]">{c.beneficiario}</td>
                   <td className="py-2.5 px-3 whitespace-pre-line min-w-[170px]">{c.domicilio || "-"}</td>
                   <td className="py-2.5 px-3 min-w-[140px]">{c.responsable || "-"}</td>
@@ -198,6 +234,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
                     </td>
                   )}
                 </tr>
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -205,7 +242,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
       </div>
       )}
 
-      {ficha && <FichaCustodia key={ficha === "nueva" ? "nueva" : ficha.id} inicial={ficha === "nueva" ? null : ficha} onCerrar={() => setFicha(null)} onGuardar={guardar} />}
+      {ficha && <FichaCustodia key={ficha === "nueva" ? "nueva" : ficha.id} fuerza={fuerza} grupos={[...new Set(lista.map(c => c.grupo).filter(Boolean))]} inicial={ficha === "nueva" ? null : ficha} onCerrar={() => setFicha(null)} onGuardar={guardar} />}
 
       {aEliminar && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -241,7 +278,7 @@ export default function PanelCustodias({ sesion, mostrarToast }) {
 
 // Alta o edición de una custodia: datos del destino, las franjas (horario
 // y modalidad, una o varias) y el personal asignado (uno por línea).
-function FichaCustodia({ inicial, onCerrar, onGuardar }) {
+function FichaCustodia({ fuerza, grupos, inicial, onCerrar, onGuardar }) {
   const [d, setD] = useState(() => (inicial ? { ...vacia(), ...inicial, franjas: inicial.franjas?.length ? inicial.franjas.map(f => ({ ...franjaVacia(), ...f, modulos: f.modulos != null ? String(f.modulos) : "", efectivos: f.efectivos != null ? String(f.efectivos) : "1" })) : vacia().franjas, personal: personalDeCustodia(inicial).join("\n") } : vacia()));
   const [error, setError] = useState("");
   const [guardando, setGuardando] = useState(false);
@@ -272,13 +309,18 @@ function FichaCustodia({ inicial, onCerrar, onGuardar }) {
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900">{inicial ? "Editar custodia" : "Nueva custodia"}</h2>
-            <p className="text-xs text-slate-500">{FUERZAS_CUSTODIA[FUERZA_CUSTODIA]}</p>
+            <p className="text-xs text-slate-500">{FUERZAS_CUSTODIA[fuerza].nombre}</p>
           </div>
           <button type="button" onClick={onCerrar} className="p-1.5 rounded-md hover:bg-slate-100 text-slate-500"><X size={18} /></button>
         </div>
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {campo("beneficiario", "Beneficiario (juzgado o tribunal) *", { ancho: true, ejemplo: "Tribunal Oral en lo Criminal Federal N° 2" })}
+            <label className="block md:col-span-2">
+              <span className="text-xs font-medium text-slate-600">Sección {grupos.length ? "" : "(opcional)"}</span>
+              <input value={d.grupo || ""} onChange={e => set("grupo", e.target.value)} list="secciones-custodia" placeholder={grupos[0] || "Ej. Prevención de incendios"} className={CLASE_INPUT + " mt-1"} />
+              <datalist id="secciones-custodia">{grupos.map(g => <option key={g} value={g} />)}</datalist>
+            </label>
             {campo("domicilio", "Domicilio (y teléfono)", { largo: true, ejemplo: "Comodoro Py 2002, Piso 1°, CABA" })}
             {campo("responsable", "Juez / Responsable", { ejemplo: "Dr. ..." })}
           </div>

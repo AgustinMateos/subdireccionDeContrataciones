@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Download, Save } from "lucide-react";
 import * as XLSX from "xlsx";
 import { fmtMoneda } from "@/lib/utils";
@@ -8,7 +8,7 @@ import { inhabilesJudicialesDe } from "@/lib/diasHabiles";
 import { FERIADOS_2026 } from "@/lib/constants";
 import { hoyLocalISO } from "@/lib/mesaEntradas";
 import {
-  FUERZAS_CUSTODIA, FUERZA_CUSTODIA, ETIQUETA_PERIODICIDAD,
+  FUERZAS_CUSTODIA, ETIQUETA_PERIODICIDAD,
   completarFranjas, mesesDelContrato, modulosPorMesDeCustodia,
 } from "@/lib/custodiasPolicia";
 
@@ -26,7 +26,7 @@ const ABREV = { todos: "Todos los días", lv_habiles: "L a V hábiles", lv: "L a
 // Control de módulos del contrato anual de custodias: por objetivo y por
 // mes, los módulos (días de servicio × módulos por día × efectivos de cada
 // franja) y los montos (× el valor del módulo de ese mes), con totales.
-export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast }) {
+export default function ModulosCustodias({ fuerza, custodias, puedeEditar, mostrarToast }) {
   const anioActual = Number(hoyLocalISO().slice(0, 4));
   const [anio, setAnio] = useState(anioActual);
   const [aniosGuardados, setAniosGuardados] = useState([]);
@@ -41,7 +41,7 @@ export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast 
   useEffect(() => {
     let activo = true;
     setForm(null);
-    fetch("/api/custodias/contrato?anio=" + anio).then(async r => {
+    fetch("/api/custodias/contrato?fuerza=" + fuerza + "&anio=" + anio).then(async r => {
       const data = await r.json().catch(() => ({}));
       if (!activo) return;
       if (!r.ok) mostrarToast(data.error || "No se pudo cargar el contrato");
@@ -86,11 +86,11 @@ export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast 
 
   const filas = useMemo(() => {
     if (!form || form.hasta < form.desde) return [];
-    return custodias.map((c, i) => {
+    return custodias.map(c => {
       const porMes = modulosPorMesDeCustodia(c, form.desde, form.hasta, feriadosSet);
       const totalModulos = meses.reduce((s, m) => s + (porMes[m.mes] || 0), 0);
       const totalMonto = meses.reduce((s, m) => s + (porMes[m.mes] || 0) * valorMes(m.mes), 0);
-      return { c, n: i + 1, porMes, totalModulos, totalMonto };
+      return { c, n: custodias.filter(x => (x.grupo || "") === (c.grupo || "")).indexOf(c) + 1, porMes, totalModulos, totalMonto };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [custodias, form, feriadosSet, meses]);
@@ -106,7 +106,7 @@ export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast 
     try {
       const res = await fetch("/api/custodias/contrato", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ anio, desde: form.desde, hasta: form.hasta, expediente: form.expediente,
+        body: JSON.stringify({ fuerza, anio, desde: form.desde, hasta: form.hasta, expediente: form.expediente,
           valoresPorMes: Object.fromEntries(meses.map(m => [m.mes, valorMes(m.mes)]).filter(([, v]) => v > 0)) }),
       });
       const data = await res.json().catch(() => ({}));
@@ -122,14 +122,14 @@ export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast 
   }
 
   function exportar() {
-    const titulo = "CUSTODIAS " + FUERZAS_CUSTODIA[FUERZA_CUSTODIA].toUpperCase() + " - CONTRATO " + anio
+    const titulo = "CUSTODIAS " + FUERZAS_CUSTODIA[fuerza].nombre.toUpperCase() + " - CONTRATO " + anio
       + (form.expediente ? " - EXP. " + form.expediente : "");
     const encabezado = ["N°", "Objetivo", ...meses.map(m => m.nombre), "Total"];
     const hoja = (nombre, valor, total) => {
       const ws = XLSX.utils.aoa_to_sheet([
         [titulo + " - " + nombre.toUpperCase()],
         encabezado,
-        ...filas.map(f => [f.n, f.c.beneficiario, ...meses.map(m => valor(f, m.mes)), total(f)]),
+        ...filas.map(f => [f.n, (f.c.grupo ? f.c.grupo + " - " : "") + f.c.beneficiario, ...meses.map(m => valor(f, m.mes)), total(f)]),
         ["", "TOTAL", ...meses.map(m => filas.reduce((s, f) => s + valor(f, m.mes), 0)), filas.reduce((s, f) => s + total(f), 0)],
       ]);
       ws["!cols"] = [{ wch: 5 }, { wch: 50 }, ...meses.map(() => ({ wch: 14 })), { wch: 16 }];
@@ -146,7 +146,7 @@ export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast 
     const wsVal = XLSX.utils.aoa_to_sheet([["Mes", "Valor del módulo"], ...meses.map(m => [m.nombre, valorMes(m.mes)])]);
     wsVal["!cols"] = [{ wch: 18 }, { wch: 18 }];
     XLSX.utils.book_append_sheet(wb, wsVal, "Valor del módulo");
-    XLSX.writeFile(wb, "custodias-modulos-" + anio + ".xlsx");
+    XLSX.writeFile(wb, "custodias-" + fuerza.toLowerCase() + "-modulos-" + anio + ".xlsx");
   }
 
   if (!form) return <div className="py-16 text-center text-sm text-slate-500">Cargando el contrato...</div>;
@@ -273,8 +273,15 @@ export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast 
             <tbody>
               {filas.length === 0 ? (
                 <tr><td colSpan={meses.length + 3} className="py-10 text-center text-sm text-slate-500">No hay custodias cargadas.</td></tr>
-              ) : filas.map(f => (
-                <tr key={f.c.id} className="border-b border-slate-50 align-top hover:bg-slate-50/60">
+              ) : filas.map((f, i) => (
+                <Fragment key={f.c.id}>
+                {f.c.grupo && f.c.grupo !== (filas[i - 1]?.c.grupo || "") && (
+                  <tr className="bg-slate-100/70 border-b border-slate-200">
+                    <td colSpan={2} className="py-1.5 px-3 text-[11px] font-semibold text-slate-700 uppercase tracking-wide sticky left-0 bg-slate-100">{f.c.grupo}</td>
+                    <td colSpan={meses.length + 1} />
+                  </tr>
+                )}
+                <tr className="border-b border-slate-50 align-top hover:bg-slate-50/60">
                   <td className="py-2 px-3 font-semibold text-slate-400 tabular-nums sticky left-0 bg-white">{f.n}</td>
                   <td className="py-2 px-3 sticky left-8 bg-white">
                     <span className="block font-medium text-slate-900">{f.c.beneficiario}</span>
@@ -290,6 +297,24 @@ export default function ModulosCustodias({ custodias, puedeEditar, mostrarToast 
                     {ver !== "modulos" && <span className={"block " + (ver === "ambos" ? "text-[10px] font-medium text-slate-600" : "")}>{fmtMoneda(f.totalMonto)}</span>}
                   </td>
                 </tr>
+                {f.c.grupo && f.c.grupo !== (filas[i + 1]?.c.grupo || "") && (() => {
+                  const delGrupo = filas.filter(x => x.c.grupo === f.c.grupo);
+                  const mods = mes => delGrupo.reduce((s, x) => s + (x.porMes[mes] || 0), 0);
+                  const totMods = delGrupo.reduce((s, x) => s + x.totalModulos, 0);
+                  const totMonto = delGrupo.reduce((s, x) => s + x.totalMonto, 0);
+                  return (
+                    <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-700 font-medium">
+                      <td className="py-1.5 px-3 sticky left-0 bg-slate-50" />
+                      <td className="py-1.5 px-3 text-[11px] sticky left-8 bg-slate-50">Subtotal de la sección</td>
+                      {meses.map(m => <td key={m.mes} className="py-1.5 px-2 text-right tabular-nums whitespace-nowrap">{celda(mods(m.mes), m.mes)}</td>)}
+                      <td className="py-1.5 px-3 text-right tabular-nums whitespace-nowrap bg-slate-100/70">
+                        {ver !== "montos" && <span className="block">{fmtNum(totMods)}</span>}
+                        {ver !== "modulos" && <span className={"block " + (ver === "ambos" ? "text-[10px]" : "")}>{fmtMoneda(totMonto)}</span>}
+                      </td>
+                    </tr>
+                  );
+                })()}
+                </Fragment>
               ))}
             </tbody>
             {filas.length > 0 && (

@@ -734,6 +734,7 @@ model CustodiaPolicia {
   id            String   @id @default(cuid())
   fuerza        String   @default("PNA")
   orden         Int      @default(0)
+  grupo         String? // sección de la planilla (ej. "Prevención de incendios")
   beneficiario  String
   domicilio     String?
   responsable   String?

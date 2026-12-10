@@ -4,7 +4,7 @@ import { sesionCuadroIyV, puedeEditar, puedeEliminar } from "@/lib/cuadroIyVServ
 import { registrarAuditoria } from "@/lib/auditoria";
 import { datosCustodia, faltaEnCustodia } from "@/lib/custodiasPolicia";
 
-const CAMPOS = { beneficiario: "Beneficiario", domicilio: "Domicilio", responsable: "Juez / Responsable", franjas: "Horario y modalidad", personal: "Personal asignado", notas: "Notas", fojas: "Fs / Ref." };
+const CAMPOS = { beneficiario: "Beneficiario", grupo: "Sección", domicilio: "Domicilio", responsable: "Juez / Responsable", franjas: "Horario y modalidad", personal: "Personal asignado", notas: "Notas", fojas: "Fs / Ref." };
 const comoTexto = v => (v == null ? null : typeof v === "string" ? v : JSON.stringify(v));
 
 // Modificación: queda en el registro de auditoría qué cambió.

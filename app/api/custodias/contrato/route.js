@@ -2,16 +2,19 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sesionCuadroIyV, puedeEditar } from "@/lib/cuadroIyVServidor";
 import { registrarAuditoria } from "@/lib/auditoria";
-import { FUERZA_CUSTODIA, datosContrato } from "@/lib/custodiasPolicia";
+import { fuerzaCustodia, datosContrato } from "@/lib/custodiasPolicia";
 
-// Contrato anual de las custodias: ?anio=2026. `contrato` es null si ese
+// Contrato anual de las custodias de una fuerza: ?fuerza=PNA&anio=2026. `contrato` es null si ese
 // año todavía no se cargó; `anios`, los años que tienen contrato.
 export async function GET(request) {
   if (!(await sesionCuadroIyV())) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  const anio = Number(new URL(request.url).searchParams.get("anio"));
+  const params = new URL(request.url).searchParams;
+  const anio = Number(params.get("anio"));
+  const fuerza = fuerzaCustodia(params.get("fuerza") || "PNA");
+  if (!fuerza) return NextResponse.json({ error: "Fuerza inválida" }, { status: 400 });
   const [contrato, anios] = await Promise.all([
-    Number.isInteger(anio) ? prisma.contratoCustodia.findUnique({ where: { fuerza_anio: { fuerza: FUERZA_CUSTODIA, anio } } }) : null,
-    prisma.contratoCustodia.findMany({ where: { fuerza: FUERZA_CUSTODIA }, select: { anio: true }, orderBy: { anio: "desc" } }),
+    Number.isInteger(anio) ? prisma.contratoCustodia.findUnique({ where: { fuerza_anio: { fuerza, anio } } }) : null,
+    prisma.contratoCustodia.findMany({ where: { fuerza }, select: { anio: true }, orderBy: { anio: "desc" } }),
   ]);
   return NextResponse.json({ contrato, anios: anios.map(a => a.anio) });
 }
@@ -20,14 +23,17 @@ export async function GET(request) {
 export async function PUT(request) {
   const session = await sesionCuadroIyV();
   if (!session || !puedeEditar(session)) return NextResponse.json({ error: "No autorizado" }, { status: 403 });
-  const { datos, error } = datosContrato(await request.json());
+  const body = await request.json();
+  const fuerza = fuerzaCustodia(body?.fuerza || "PNA");
+  if (!fuerza) return NextResponse.json({ error: "Fuerza inválida" }, { status: 400 });
+  const { datos, error } = datosContrato(body);
   if (error) return NextResponse.json({ error }, { status: 400 });
-  const clave = { fuerza_anio: { fuerza: FUERZA_CUSTODIA, anio: datos.anio } };
+  const clave = { fuerza_anio: { fuerza, anio: datos.anio } };
   const anterior = await prisma.contratoCustodia.findUnique({ where: clave });
-  const contrato = await prisma.contratoCustodia.upsert({ where: clave, create: { ...datos, fuerza: FUERZA_CUSTODIA }, update: datos });
+  const contrato = await prisma.contratoCustodia.upsert({ where: clave, create: { ...datos, fuerza }, update: datos });
   await registrarAuditoria(prisma, session, {
     panel: "custodias", accion: anterior ? "edicion" : "alta", registroId: contrato.id,
-    detalle: { contrato: datos.anio, anterior: anterior && { desde: anterior.desde, hasta: anterior.hasta, expediente: anterior.expediente, valoresPorMes: anterior.valoresPorMes }, nuevo: datos },
+    detalle: { fuerza, contrato: datos.anio, anterior: anterior && { desde: anterior.desde, hasta: anterior.hasta, expediente: anterior.expediente, valoresPorMes: anterior.valoresPorMes }, nuevo: datos },
   });
   return NextResponse.json({ contrato });
 }
