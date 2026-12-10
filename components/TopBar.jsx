@@ -127,7 +127,7 @@ export default function TopBar({ sesion, onLogout, busqueda, setBusqueda, vista,
           </div>
         </div>
 
-        {vista === "expedientes" && !soloSuPanel && (
+        {vista === "expedientes" && !soloSuPanel && !esInformaticaYVarios && (
           <div className="flex-1 max-w-md relative">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -138,7 +138,7 @@ export default function TopBar({ sesion, onLogout, busqueda, setBusqueda, vista,
             />
           </div>
         )}
-        {(vista !== "expedientes" || soloSuPanel) && <div className="flex-1" />}
+        {(vista !== "expedientes" || soloSuPanel || esInformaticaYVarios) && <div className="flex-1" />}
 
         <div className="ml-auto flex items-center gap-3 shrink-0">
           {/* Campana de Resoluciones: Resoluciones recibe lo que hace la jefa
@@ -215,14 +215,15 @@ export default function TopBar({ sesion, onLogout, busqueda, setBusqueda, vista,
             Cuadro
           </button>
         )}
-        <button
-          onClick={() => { setVista("expedientes"); setVariosAbierto(false); }}
-          title={esInformaticaYVarios ? "El panel de expedientes anterior (tarjetas)" : undefined}
-          className={"h-full px-3 text-xs font-medium border-b-2 transition-colors " +
-            (vista === "expedientes" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}
-        >
-          {esInformaticaYVarios ? "Panel anterior" : "Expedientes"}
-        </button>
+        {!esInformaticaYVarios && (
+          <button
+            onClick={() => { setVista("expedientes"); setVariosAbierto(false); }}
+            className={"h-full px-3 text-xs font-medium border-b-2 transition-colors " +
+              (vista === "expedientes" ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-800")}
+          >
+            Expedientes
+          </button>
+        )}
         <button
           onClick={() => { setVista("valorModular"); setVariosAbierto(false); }}
           className={"h-full px-3 text-xs font-medium border-b-2 transition-colors flex items-center gap-1.5 " +

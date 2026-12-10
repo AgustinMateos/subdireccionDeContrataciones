@@ -150,7 +150,7 @@ export default function App() {
     setVista("inicio");
   }, [esJefaSubdireccion, inicioListo]);
   // Informática y Varios entra a su cuadro (la planilla del departamento);
-  // el panel anterior de expedientes sigue en el menú ("Panel anterior").
+  // ya no tiene el panel anterior de expedientes.
   const esIyV = sesion?.departamentoSlug === "informatica-y-varios";
   const [cuadroListo, setCuadroListo] = useState(false);
   useEffect(() => {
@@ -831,9 +831,12 @@ export default function App() {
     : "expedientes";
   // Defensivo: si se llega a una vista exclusiva de Informática y Varios sin pasar
   // por el botón del navbar (ej. estado previo de sesión), se vuelve al listado.
+  // Informática y Varios no tiene el panel anterior de expedientes (ni sus
+  // fichas): cualquier camino que lleve ahí abre su cuadro.
   const vistaEfectiva = (!esInformaticaYVarios && VISTAS_EXCLUSIVAS_INFORMATICA_Y_VARIOS.includes(vista))
     || (esMesaDeEntradas && VISTAS_EXCLUIDAS_MESA_DE_ENTRADAS.includes(vista))
     ? "expedientes"
+    : esInformaticaYVarios && ["expedientes", "expedienteDetalle"].includes(vista) ? "cuadroIyV"
     : vista;
   const enTabla = vistaListado === "tabla" && !esInformaticaYVarios;
 
