@@ -4,12 +4,12 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Download, Save } from "lucide-react";
 import * as XLSX from "xlsx";
 import { fmtMoneda } from "@/lib/utils";
-import { inhabilesJudicialesDe } from "@/lib/diasHabiles";
+import { INHABILES_JUDICIALES, NOMBRES_INHABILES_JUDICIALES, inhabilesJudicialesDe } from "@/lib/diasHabiles";
 import { FERIADOS_2026 } from "@/lib/constants";
 import { hoyLocalISO } from "@/lib/mesaEntradas";
 import {
   FUERZAS_CUSTODIA, ETIQUETA_PERIODICIDAD,
-  completarFranjas, mesesDelContrato, modulosPorMesDeCustodia,
+  completarFranjas, mesesDelContrato, modulosPorMesDeCustodia, judicialesComputados,
 } from "@/lib/custodiasPolicia";
 
 const CLASE_INPUT = "text-sm bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-slate-900 focus:outline-none focus:border-slate-500 placeholder:text-slate-400";
@@ -21,6 +21,9 @@ const aNumero = v => {
   const n = Number(/,/.test(s) ? s.replace(/\./g, "").replace(",", ".") : s);
   return Number.isFinite(n) && n > 0 ? n : 0;
 };
+const DIAS_JUDICIALES = [...INHABILES_JUDICIALES].sort(); // "mm-dd"
+const DIAS_SEMANA = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const diaMes = mmdd => mmdd.slice(3) + "/" + mmdd.slice(0, 2);
 const ABREV = { todos: "Todos los días", lv_habiles: "L a V hábiles", lv: "L a V", finde_feriados: "Sáb, dom y feriados", dia_por_medio: "Día por medio" };
 
 // Control de módulos del contrato anual de custodias: por objetivo y por
@@ -30,7 +33,7 @@ export default function ModulosCustodias({ fuerza, custodias, puedeEditar, mostr
   const anioActual = Number(hoyLocalISO().slice(0, 4));
   const [anio, setAnio] = useState(anioActual);
   const [aniosGuardados, setAniosGuardados] = useState([]);
-  const [form, setForm] = useState(null); // { desde, hasta, expediente, valores: { mes: "texto" } }
+  const [form, setForm] = useState(null); // { desde, hasta, expediente, valores: { mes: "texto" }, computados: ["mm-dd"] }
   const [guardado, setGuardado] = useState(null); // lo último guardado, para saber si hay cambios
   const [guardando, setGuardando] = useState(false);
   const [ver, setVer] = useState("ambos"); // "modulos" | "montos" | "ambos"
@@ -51,17 +54,18 @@ export default function ModulosCustodias({ fuerza, custodias, puedeEditar, mostr
         hasta: c?.hasta || anio + "-12-31",
         expediente: c?.expediente || "",
         valores: Object.fromEntries(Object.entries(c?.valoresPorMes || {}).map(([m, v]) => [m, String(v).replace(".", ",")])),
+        computados: judicialesComputados(c?.judicialesComputados),
       };
       setForm(f);
       setGuardado(JSON.stringify(f));
       setAniosGuardados(data.anios || []);
-    }).catch(() => { if (activo) { mostrarToast("No hay conexión con el servidor"); setForm({ desde: anio + "-01-01", hasta: anio + "-12-31", expediente: "", valores: {} }); } });
+    }).catch(() => { if (activo) { mostrarToast("No hay conexión con el servidor"); setForm({ desde: anio + "-01-01", hasta: anio + "-12-31", expediente: "", valores: {}, computados: [] }); } });
     return () => { activo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [anio]);
 
   // Feriados nacionales de los años del contrato, más los inhábiles
-  // judiciales (como en el cotizador de policía adicional).
+  // judiciales que el contrato no computa como día hábil.
   const aniosPeriodo = useMemo(() => {
     if (!form) return "";
     const a = Number(form.desde.slice(0, 4)), b = Number(form.hasta.slice(0, 4));
@@ -71,15 +75,27 @@ export default function ModulosCustodias({ fuerza, custodias, puedeEditar, mostr
   useEffect(() => {
     if (!aniosPeriodo) return;
     let activo = true;
-    const anios = aniosPeriodo.split(",").map(Number);
     setFeriados(f => ({ ...f, estado: "cargando" }));
     fetch("/api/feriados?anios=" + aniosPeriodo)
       .then(r => (r.ok ? r.json() : Promise.reject(new Error())))
-      .then(d => { if (activo) setFeriados({ estado: "ok", lista: [...(d.feriados || []), ...inhabilesJudicialesDe(anios)] }); })
-      .catch(() => { if (activo) setFeriados({ estado: "error", lista: [...FERIADOS_2026, ...inhabilesJudicialesDe(anios)] }); });
+      .then(d => { if (activo) setFeriados({ estado: "ok", lista: d.feriados || [] }); })
+      .catch(() => { if (activo) setFeriados({ estado: "error", lista: FERIADOS_2026 }); });
     return () => { activo = false; };
   }, [aniosPeriodo]);
-  const feriadosSet = useMemo(() => new Set(feriados.lista), [feriados.lista]);
+  const computados = form?.computados;
+  const feriadosSet = useMemo(
+    () => new Set([...feriados.lista, ...inhabilesJudicialesDe(aniosPeriodo.split(",").filter(Boolean).map(Number), computados)]),
+    [feriados.lista, aniosPeriodo, computados]
+  );
+  const alternarJudicial = mmdd => setForm(f => ({
+    ...f, computados: judicialesComputados(f.computados.includes(mmdd) ? f.computados.filter(d => d !== mmdd) : [...f.computados, mmdd]),
+  }));
+  // Qué día de la semana cae en el período ("lunes"), para saber si cambia algo.
+  const cuandoCae = mmdd => {
+    const fechas = aniosPeriodo.split(",").filter(Boolean).map(a => a + "-" + mmdd).filter(iso => iso >= form.desde && iso <= form.hasta);
+    if (!fechas.length) return "fuera del período";
+    return fechas.map(iso => DIAS_SEMANA[new Date(iso + "T00:00:00Z").getUTCDay()] + (fechas.length > 1 ? " " + iso.slice(0, 4) : "")).join(", ");
+  };
 
   const meses = useMemo(() => (form ? mesesDelContrato(form.desde, form.hasta) : []), [form]);
   const valorMes = mes => aNumero(form?.valores?.[mes]);
@@ -106,7 +122,7 @@ export default function ModulosCustodias({ fuerza, custodias, puedeEditar, mostr
     try {
       const res = await fetch("/api/custodias/contrato", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fuerza, anio, desde: form.desde, hasta: form.hasta, expediente: form.expediente,
+        body: JSON.stringify({ fuerza, anio, desde: form.desde, hasta: form.hasta, expediente: form.expediente, judicialesComputados: form.computados,
           valoresPorMes: Object.fromEntries(meses.map(m => [m.mes, valorMes(m.mes)]).filter(([, v]) => v > 0)) }),
       });
       const data = await res.json().catch(() => ({}));
@@ -140,6 +156,7 @@ export default function ModulosCustodias({ fuerza, custodias, puedeEditar, mostr
     XLSX.utils.book_append_sheet(wb, hoja("Montos", (f, mes) => (f.porMes[mes] || 0) * valorMes(mes), f => f.totalMonto), "Montos");
     const detalle = [["N°", "Objetivo", "Franja", "Periodicidad", "Módulos por día", "Efectivos"]];
     filas.forEach(f => completarFranjas(f.c.franjas).forEach((fr, j) => detalle.push([j ? "" : f.n, j ? "" : f.c.beneficiario, fr.horario, ETIQUETA_PERIODICIDAD[fr.periodicidad], fr.modulos, fr.efectivos])));
+    detalle.push([], ["", "Inhábiles judiciales"], ...DIAS_JUDICIALES.map(d => ["", diaMes(d) + " - " + NOMBRES_INHABILES_JUDICIALES[d], form.computados.includes(d) ? "Se computa como día hábil" : "No se computa como día hábil"]));
     const wsDet = XLSX.utils.aoa_to_sheet(detalle);
     wsDet["!cols"] = [{ wch: 5 }, { wch: 50 }, { wch: 50 }, { wch: 28 }, { wch: 14 }, { wch: 10 }];
     XLSX.utils.book_append_sheet(wb, wsDet, "Cálculo");
@@ -225,6 +242,22 @@ export default function ModulosCustodias({ fuerza, custodias, puedeEditar, mostr
             <p className="mt-1.5 text-[11px] text-amber-700">{mesesSinValor.length === meses.length ? "Cargá el valor del módulo para ver los montos." : "Sin valor del módulo: " + mesesSinValor.map(m => m.nombre).join(", ") + "."}</p>
           )}
           {feriados.estado === "error" && <p className="mt-1 text-[11px] text-amber-700">No se pudieron traer los feriados: se usan los de 2026 cargados en el sistema.</p>}
+        </div>
+
+        <div>
+          <p className="text-xs font-medium text-slate-600 mb-1.5">Inhábiles judiciales: ¿se computan como día hábil?</p>
+          <div className="flex flex-wrap gap-2">
+            {DIAS_JUDICIALES.map(d => (
+              <label key={d} className={"flex items-center gap-2 px-3 py-1.5 rounded-md border text-xs " + (form.computados.includes(d) ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-slate-300 bg-white text-slate-600") + (puedeEditar ? " cursor-pointer" : "")}>
+                <input type="checkbox" checked={form.computados.includes(d)} disabled={!puedeEditar} onChange={() => alternarJudicial(d)} />
+                <span>
+                  <span className="font-medium">{diaMes(d)}</span> · {NOMBRES_INHABILES_JUDICIALES[d]} <span className="opacity-70">({cuandoCae(d)})</span>
+                  <span className="block text-[11px] font-medium">{form.computados.includes(d) ? "Se computa" : "No se computa"}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <p className="mt-1.5 text-[11px] text-slate-500">Si se computa, suma en las franjas de lunes a viernes hábiles y deja de contar como feriado en las de sábados, domingos y feriados. Las demás franjas no cambian.</p>
         </div>
       </div>
 

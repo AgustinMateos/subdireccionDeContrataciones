@@ -759,6 +759,7 @@ model ContratoCustodia {
   hasta         String
   expediente    String?
   valoresPorMes Json
+  judicialesComputados String[] @default([]) // inhábiles judiciales ("mm-dd") que se cuentan como día hábil
   actualizadoEn DateTime @updatedAt
 
   @@unique([fuerza, anio])

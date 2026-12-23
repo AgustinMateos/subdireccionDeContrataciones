@@ -33,7 +33,7 @@ export async function PUT(request) {
   const contrato = await prisma.contratoCustodia.upsert({ where: clave, create: { ...datos, fuerza }, update: datos });
   await registrarAuditoria(prisma, session, {
     panel: "custodias", accion: anterior ? "edicion" : "alta", registroId: contrato.id,
-    detalle: { fuerza, contrato: datos.anio, anterior: anterior && { desde: anterior.desde, hasta: anterior.hasta, expediente: anterior.expediente, valoresPorMes: anterior.valoresPorMes }, nuevo: datos },
+    detalle: { fuerza, contrato: datos.anio, anterior: anterior && { desde: anterior.desde, hasta: anterior.hasta, expediente: anterior.expediente, valoresPorMes: anterior.valoresPorMes, judicialesComputados: anterior.judicialesComputados }, nuevo: datos },
   });
   return NextResponse.json({ contrato });
 }
