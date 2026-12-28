@@ -1,6 +1,7 @@
 // Informe de Órdenes de Compra. Correr con `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { esFuerzaSeguridad, esTerminadaOC } from "../lib/estadoOC.js";
 import { fechaDeTexto, informeOrdenesCompra } from "../lib/informeOrdenesCompra.js";
 
 const HOY = "2026-12-28";
@@ -37,6 +38,7 @@ test("a revisar", () => {
   const de = x => hojas([oc(x)])[2].map(f => f[4]);
   assert.deepEqual(de({}), []);
   assert.deepEqual(de({ notificacion44: "23/12/2027" }), ["Fecha de notificación dudosa: 23/12/2027"]);
+  assert.deepEqual(de({ notificacion44: "SI" }), []);
   assert.deepEqual(de({ notificacion44: "3218147.3" }), ["Hay un importe en lugar de una fecha: 3218147.3"]);
   assert.deepEqual(de({ vencimientoOC: "2016-12-23" }), ["Vencimiento de la OC anterior al del Art. 44"]);
   assert.deepEqual(de({ vtoArt44: "23/12/2025" }), ["Vencimiento Art. 44 muy alejado de la resolución o anterior a ella"]);
@@ -45,4 +47,20 @@ test("a revisar", () => {
   assert.deepEqual(de({ fechaResol: "2006-12-18" }), ["El año del N° de resolución no coincide con el de la fecha"]);
   assert.deepEqual(de({ vtoArt44: "NO LLEVA", notificacion44: "NO LLEVA" }), []);
   assert.deepEqual(hojas([oc(), oc({ numeroOC: "2" })])[2].map(f => f[4]), [1, 2].map(n => "Mismo expediente, resolución, proveedor y monto que la OC " + n + ": posible duplicado"));
+});
+
+test("las de las fuerzas no vencen ni llevan art. 44; con la OC notificada no están pendientes", () => {
+  for (const x of [{ proveedor: "POLICIA FEDERAL ARGENTINA" }, { proveedor: "Policía de la Ciudad" }, { proveedor: "GENDARMERIA NACIONAL ARGENTINA" },
+    { proveedor: "PREFECTURA NAVAL ARGENTINA" }, { proveedor: null, objeto: "POLLILCIA ADICIONAL" }]) assert.equal(esFuerzaSeguridad(x), true, JSON.stringify(x));
+  for (const x of [{ proveedor: "AIRES SEGURIDAD SRL", objeto: "LIMPIEZA" }, { proveedor: "ACME", objeto: "TRABAJOS EN EDIFICIO DE LA POLICIA" },
+    { proveedor: null, objeto: "SISTEMA DE CAMARAS DE SEGURIDAD" }]) assert.equal(esFuerzaSeguridad(x), false, JSON.stringify(x));
+
+  const pfa = { proveedor: "POLICIA FEDERAL ARGENTINA", notificacion44: null, vencimientoOC: "2026-12-20", vtoArt44: null };
+  const [todas, pendientes, revisar] = hojas([oc(pfa)]);
+  assert.deepEqual(todas[0].slice(4), ["No lleva", "No lleva", "No vence"]);
+  assert.deepEqual(pendientes[0].slice(8), ["Pendiente", "Falta control, firma y notificación de la OC"]);
+  assert.deepEqual(revisar, []);
+  assert.equal(esTerminadaOC({ notificada: "06/10/2026" }), true);
+  assert.equal(esTerminadaOC({ notificada: "06/10/2026", estado: "CANCELADA" }), false);
+  assert.equal(esTerminadaOC({ notificada: null, estado: "EN TRAMITE" }), false);
 });

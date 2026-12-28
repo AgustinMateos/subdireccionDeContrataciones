@@ -11,7 +11,7 @@ import { EMAIL_JEFA_SUBDIRECCION, fechaISO } from "@/lib/resoluciones";
 import { esFechaISO } from "@/lib/diasHabiles";
 import {
   AGENTES_ORDENES_COMPRA, QUIEN_LO_TIENE_OC, TIPOS_ORDEN_COMPRA, ESTADOS_ORDEN_COMPRA, PASES_ORDEN_COMPRA, PASOS_ORDEN_COMPRA,
-  CONTROLADORES_ORDENES_COMPRA, numeroOCEntero, ordenesACorrer, avanceOC, cbuCargado, compararOrdenesCompra, fechaYQuien, numeroOCSiguiente, textoFechaYQuien, compararPorNumeroOC, diasEnOC, siguienteNumeroOC, diasParaVencerOC, esCompleta, esCancelada, estaCerrada, ESTADO_CANCELADA, esPrioritariaOC, porVencerOC,
+  CONTROLADORES_ORDENES_COMPRA, numeroOCEntero, ordenesACorrer, avanceOC, cbuCargado, compararOrdenesCompra, fechaYQuien, numeroOCSiguiente, textoFechaYQuien, compararPorNumeroOC, diasEnOC, siguienteNumeroOC, diasParaVencerOC, esTerminadaOC, esFuerzaSeguridad, esCancelada, estaCerrada, ESTADO_CANCELADA, esPrioritariaOC, porVencerOC,
 } from "@/lib/ordenesCompra";
 import { informeOrdenesCompra } from "@/lib/informeOrdenesCompra";
 import BotonAccion from "./BotonAccion";
@@ -157,12 +157,18 @@ function ElegirAmpliacion({ f, set }) {
   );
 }
 
+// En un alta, los proveedores están en `proveedores`.
+const esDeFuerza = f => esFuerzaSeguridad({ objeto: f.objeto, proveedor: f.proveedores ? f.proveedores.map(p => p.proveedor).join(" ") : f.proveedor });
+
 // Vencimientos del art. 44 y de la OC: se calculan solos (con la fecha de
 // la resolución); se pueden corregir a mano. Al corregir el del art. 44,
 // el de la OC se vuelve a calcular desde ese día (y se puede corregir igual).
 function Vencimientos({ f, set, aviso, onRecalcular, onCambiarArt44 }) {
   const [corregir, setCorregir] = useState(false);
   const noLleva = /^NO\b/i.test(String(f.vtoArt44 || "").trim());
+  if (esDeFuerza(f)) {
+    return <p className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-sm text-slate-700">Es de una fuerza de seguridad: la orden de compra no vence y no se notifica el art. 44.</p>;
+  }
   return (
     <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-3">
       <div>
@@ -284,7 +290,8 @@ function imprimirFicha(f, ocs, enPlanObras) {
   const vacio = '<span class="linea"></span>';
   const dato = v => (v ? "<b>" + esc(v) + "</b>" : vacio);
   const anio = (fechaISO(f.ingresoOC) || hoyLocalISO()).slice(0, 4);
-  const vtoOC = fechaISO(f.vencimientoOC);
+  const fuerza = esDeFuerza(f);
+  const vtoOC = fuerza ? "" : fechaISO(f.vencimientoOC);
   // Provisión o servicio (se guarda PROVISION / SERVICIO).
   const tipoOC = /SERVICIO/i.test(f.tipo) ? "SERVICIO" : /PROVISI/i.test(f.tipo) ? "PROVISIÓN" : String(f.tipo || "").trim().toUpperCase();
   const [dd, mm, aa] = vtoOC ? [vtoOC.slice(8, 10), vtoOC.slice(5, 7), vtoOC.slice(0, 4)] : ["", "", ""];
@@ -332,13 +339,13 @@ function imprimirFicha(f, ocs, enPlanObras) {
         ${enPlanObras ? "<span>PLAN DE OBRAS</span>" : ""}
       </div>` : ""}
       <div class="vence">
-        <h2>VENCE:</h2>
-        <div class="dia">${vtoOC ? esc(dd) + " / " + esc(mm) + " / " + esc(aa) : "____ / ____ / ____"}</div>
+        <h2>${fuerza ? "NO VENCE" : "VENCE:"}</h2>
+        <div class="dia">${fuerza ? "" : vtoOC ? esc(dd) + " / " + esc(mm) + " / " + esc(aa) : "____ / ____ / ____"}</div>
       </div>
       <div class="pie">
         <div>INGRESO: ${dato(f.ingresoOC ? fecha(f.ingresoOC) : "")}</div>
-        <div>VTO ART 44: ${dato(f.vtoArt44)}</div>
-        <div>VTO OC: ${dato(vtoOC ? fecha(vtoOC) : "")}</div>
+        <div>VTO ART 44: ${dato(fuerza ? "NO LLEVA" : f.vtoArt44)}</div>
+        <div>VTO OC: ${dato(fuerza ? "NO VENCE" : vtoOC ? fecha(vtoOC) : "")}</div>
         <div>INICIO SERV: ${dato(f.inicioServicio)}</div>
       </div>
       <div class="exp"><span>Expediente: <b>${esc(f.exp)}</b>${f.objeto ? " · " + esc(f.objeto) : ""}</span><span class="tipo">${tipoOC ? esc(tipoOC) : "PROVISIÓN / SERVICIO: " + vacio}</span></div>
@@ -444,6 +451,7 @@ function TarjetaFirma({ f, onCambio }) {
 // Chip del vencimiento de la OC: vencida, por vencer o en plazo.
 function Vencimiento({ e }) {
   const d = diasParaVencerOC(e);
+  if (esFuerzaSeguridad(e)) return <span className="text-slate-400">No vence</span>;
   if (!e.vencimientoOC) return <span className="text-slate-400">-</span>;
   const estilo = d == null ? "" : d < 0 ? ALERTA_ESTILO.rojo : porVencerOC(e) ? ALERTA_ESTILO.amarillo : "";
   return (
@@ -607,7 +615,7 @@ export function FormularioOrdenCompra({ inicial, numeroNuevo, esJefa, ordenes, o
   async function recalcularVencimientos(nuevo) {
     const publicacion = nuevo.fechaResol;
     const notificacion = deTextoFecha(nuevo.notificacion44);
-    if (!esFechaISO(publicacion) || /^NO\b/i.test(String(nuevo.vtoArt44 || "").trim())) return;
+    if (!esFechaISO(publicacion) || esDeFuerza(nuevo) || /^NO\b/i.test(String(nuevo.vtoArt44 || "").trim())) return;
     setAvisoVencimientos("Calculando vencimientos...");
     try {
       const res = await fetch("/api/ordenes-compra/vencimientos?publicacion=" + publicacion + (notificacion ? "&notificacion44=" + notificacion : ""));
@@ -796,8 +804,8 @@ export function FormularioOrdenCompra({ inicial, numeroNuevo, esJefa, ordenes, o
                 <DatoFicha label="Fecha de la resolución" valor={fecha(f.fechaResol)} />
                 <DatoFicha label="Autoriza" valor={f.autoriza} />
                 {(f.ampliacionOC || f.prorrogaOC) && <DatoFicha label={f.ampliacionOC ? "Ampliación de la OC" : "Prórroga de la OC"} valor={f.ampliacionOC || f.prorrogaOC} />}
-                <DatoFicha label="Vence el art. 44" valor={f.vtoArt44} />
-                <DatoFicha label="Vence la OC" valor={fecha(f.vencimientoOC)} />
+                <DatoFicha label="Vence el art. 44" valor={esDeFuerza(f) ? "No lleva" : f.vtoArt44} />
+                <DatoFicha label="Vence la OC" valor={esDeFuerza(f) ? "No vence" : fecha(f.vencimientoOC)} />
               </Paso>
               <Paso {...paso(2)} titulo="Qué se contrata">
                 <DatoFicha label="Organismo" valor={f.organismo} />
@@ -819,7 +827,7 @@ export function FormularioOrdenCompra({ inicial, numeroNuevo, esJefa, ordenes, o
                 </Campo>
               </Paso>
               <Paso {...paso(4)} titulo="Seguimiento · lo carga Órdenes de Compra" avance={<AvanceCircuito f={f} />}>
-                <DatoFicha label="Notificación del art. 44" valor={f.notificacion44} />
+                <DatoFicha label="Notificación del art. 44" valor={esDeFuerza(f) ? "No lleva" : f.notificacion44} />
                 <DatoFicha label="CBU" valor={cbuCargado(f) ? "Cargado" : f.cbu || "No cargado"} />
                 <DatoFicha label="Contabilidad" valor={f.contabilidad} />
                 <DatoFicha label="Controlada" valor={f.controladaFecha ? fecha(f.controladaFecha) + (f.controladaPor ? " · " + f.controladaPor : "") : f.controlada} />
@@ -925,7 +933,8 @@ export function FormularioOrdenCompra({ inicial, numeroNuevo, esJefa, ordenes, o
 
               <Paso {...paso(4)} titulo="Seguimiento" avance={<AvanceCircuito f={f} />}>
                 <Campo pregunta="¿Qué día se notificó el art. 44?" ancho>
-                  <ElegirDiaTexto valor={f.notificacion44} onChange={v => set("notificacion44", v)} extras={[{ etiqueta: "No lleva", valor: "NO LLEVA" }]} />
+                  {esDeFuerza(f) ? <p className="text-base text-slate-800 py-2">No lleva: es de una fuerza de seguridad.</p>
+                    : <ElegirDiaTexto valor={f.notificacion44} onChange={v => set("notificacion44", v)} extras={[{ etiqueta: "No lleva", valor: "NO LLEVA" }]} />}
                 </Campo>
                 {inicial && (
                   <Campo pregunta="¿Está cargado el CBU?" ancho>
@@ -1065,7 +1074,7 @@ export const SOLAPAS = [
   { id: "escritorio", etiqueta: "En trámite", incluye: e => !estaCerrada(e) },
   { id: "porVencer", etiqueta: "Vencidas y por vencer", incluye: porVencerOC },
   { id: "prioritarios", etiqueta: "Prioritarias", incluye: e => !estaCerrada(e) && esPrioritariaOC(e) },
-  { id: "completas", etiqueta: "Completas", incluye: esCompleta },
+  { id: "completas", etiqueta: "Completas", incluye: esTerminadaOC },
   { id: "canceladas", etiqueta: "Canceladas", incluye: esCancelada },
   // Para que el departamento asigne lo pendiente.
   { id: "sinAsignar", etiqueta: "Sin asignar", incluye: e => !estaCerrada(e) && !String(e.agente || "").trim() },
@@ -1080,7 +1089,7 @@ function exportarExcel(filas, solapa) {
       "OBSERVACIONES", "FECHA DE PUBLICACION", "ETAPA", "DIAS EN OC", "PRIORITARIA"],
     ...filas.map(e => [
       e.exp, e.ampliacionOC || "", e.prorrogaOC || "", e.agente || "", e.fechaResol ? fecha(e.fechaResol) : "", e.ingresoOC ? fecha(e.ingresoOC) : "",
-      e.vtoArt44 || "", e.vencimientoOC ? fecha(e.vencimientoOC) : "", e.organismo || "", e.objeto, e.plazoEjecucion || "", e.tipo || "",
+      esFuerzaSeguridad(e) ? "NO LLEVA" : e.vtoArt44 || "", esFuerzaSeguridad(e) ? "NO VENCE" : e.vencimientoOC ? fecha(e.vencimientoOC) : "", e.organismo || "", e.objeto, e.plazoEjecucion || "", e.tipo || "",
       e.autoriza || "", e.numeroResol || "", e.numeroOC || "", e.proveedor || "", e.codigoProveedor || "", e.montoResolucion || "", e.montoAjustado || "",
       e.notificacion44 || "", e.cbu || "", e.informe || "", e.contabilidad || "", e.controlada || "", e.firmaSol || "", e.notificada || "",
       e.itemPendiente || "", e.pase || "", e.quienLoTiene || "", e.estado || "", e.inicioServicio || "", e.observaciones || "", e.fechaPublicacion || "",
@@ -1298,7 +1307,7 @@ function PanelOrdenes({ sesion, mostrarToast, solapaInicial }) {
         <span className={"inline-block whitespace-nowrap text-[11px] font-medium px-1.5 py-0.5 rounded border " + ALERTA_ESTILO[alertaDias(dias)]}>{dias} día{dias !== 1 ? "s" : ""}</span>
       );
     } },
-    { titulo: "Vto. art. 44", ancho: "min-w-[90px]", celda: txt("vtoArt44") },
+    { titulo: "Vto. art. 44", ancho: "min-w-[90px]", celda: e => (esFuerzaSeguridad(e) ? <span className="text-slate-400">No lleva</span> : txt("vtoArt44")(e)) },
     { titulo: "Vto. OC", ancho: "min-w-[110px]", celda: e => <Vencimiento e={e} /> },
     { titulo: "Prov./Servicio", ancho: "min-w-[110px]",
       filtro: <FiltroColumna valor={f.tipo} etiqueta="Todos" opciones={opciones.tipo} onChange={v => set("tipo", v)} />,

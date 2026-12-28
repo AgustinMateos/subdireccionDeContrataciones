@@ -11,7 +11,7 @@ import { ESTADOS_OBRA } from "@/lib/planObras";
 import { FormularioResolucion, SOLAPAS as SOLAPAS_RESOLUCIONES } from "./PanelResoluciones";
 import { FormularioLicitacion, SOLAPAS as SOLAPAS_LICITACIONES } from "./PanelLicitaciones";
 import { FormularioOrdenCompra, SOLAPAS as SOLAPAS_ORDENES } from "./PanelOrdenesCompra";
-import { DIAS_AVISO_VENCIMIENTO_OC, avanceOC, diasEnOC, estaCerrada, esPrioritariaOC } from "@/lib/ordenesCompra";
+import { DIAS_AVISO_VENCIMIENTO_OC, avanceOC, diasEnOC, estaCerrada, esPrioritariaOC, venceOC } from "@/lib/ordenesCompra";
 import { expParaBuscar, mismoExp } from "@/lib/numeroExpediente";
 
 const DIAS_DEMORA = 15; // más de esto, rojo en el semáforo de días en sector
@@ -26,7 +26,7 @@ const itemResolucion = e => ({ e, area: "Resoluciones", dias: diasEnSector(e), s
 const itemLicitacion = e => ({ e, area: "Licitaciones", dias: diasEnSectorLicitacion(e), sector: e.sector, prioritario: esPrioritarioLicitacion(e), vence: null });
 const itemOrdenCompra = e => ({
   e, area: OC, dias: diasEnOC(e), sector: e.pase || avanceOC(e).etapa, prioritario: esPrioritariaOC(e),
-  vence: estaCerrada(e) ? null : fechaISO(e.vencimientoOC) || null,
+  vence: venceOC(e),
 });
 const fmtMonto = n => "$ " + Math.round(n).toLocaleString("es-AR");
 

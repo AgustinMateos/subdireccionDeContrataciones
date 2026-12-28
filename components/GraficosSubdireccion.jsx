@@ -14,7 +14,7 @@ import {
   esPrioritarioLicitacion, esTerminada, estaEnLicitaciones,
 } from "@/lib/licitaciones";
 import {
-  AGENTES_ORDENES_COMPRA, DIAS_AVISO_VENCIMIENTO_OC, ETAPAS_ORDEN_COMPRA, TIPOS_ORDEN_COMPRA, diasEnOC, esCompleta, estaCerrada,
+  AGENTES_ORDENES_COMPRA, DIAS_AVISO_VENCIMIENTO_OC, ETAPAS_ORDEN_COMPRA, TIPOS_ORDEN_COMPRA, diasEnOC, esTerminadaOC, estaCerrada, venceOC,
   esPrioritariaOC, etapaOC,
 } from "@/lib/ordenesCompra";
 import EstrellaPrioridad from "./EstrellaPrioridad";
@@ -88,7 +88,7 @@ const DEPTOS = {
     vencimiento: { etiqueta: "OC vencidas o por vencer", columna: "Venc. OC", dias: DIAS_AVISO_VENCIMIENTO_OC, conVencidos: true },
     series: [
       { clave: "entradas", etiqueta: "Ingresos a OC", fecha: e => e.ingresoOC },
-      { clave: "salidas", etiqueta: "Completas (notificadas)", fecha: e => (esCompleta(e) ? fechaDeTexto(e.notificada) : null) },
+      { clave: "salidas", etiqueta: "Completas (notificadas)", fecha: e => (esTerminadaOC(e) ? fechaDeTexto(e.notificada) : null) },
     ],
     // En el departamento hasta que tiene pase a otro sector.
     normalizar: e => ({
@@ -97,7 +97,7 @@ const DEPTOS = {
       etapa: etapaOC(e), encuadre: texto(e.tipo, "Sin tipo"), origen: texto(e.organismo, "Sin organismo"),
       detalle: [e.numeroOC && "OC " + e.numeroOC, e.proveedor].filter(Boolean).join(" · ") || e.organismo,
       monto: montoNumero(e.montoAjustado) ?? montoNumero(e.montoResolucion),
-      vence: estaCerrada(e) ? null : fechaISO(e.vencimientoOC) || null,
+      vence: venceOC(e),
     }),
   },
 };
