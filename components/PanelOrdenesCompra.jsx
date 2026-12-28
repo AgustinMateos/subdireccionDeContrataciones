@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { X, Plus, Download, Trash2, ArrowRight, Users, Check, Printer, Ban, RotateCcw } from "lucide-react";
+import { X, Plus, Download, Trash2, ArrowRight, Users, Check, Printer, Ban, RotateCcw, FileSpreadsheet } from "lucide-react";
 import * as XLSX from "xlsx";
 import { ALERTA_ESTILO } from "@/lib/constants";
 import { alertaDias } from "@/lib/diasEnSector";
@@ -13,6 +13,7 @@ import {
   AGENTES_ORDENES_COMPRA, QUIEN_LO_TIENE_OC, TIPOS_ORDEN_COMPRA, ESTADOS_ORDEN_COMPRA, PASES_ORDEN_COMPRA, PASOS_ORDEN_COMPRA,
   CONTROLADORES_ORDENES_COMPRA, numeroOCEntero, ordenesACorrer, avanceOC, cbuCargado, compararOrdenesCompra, fechaYQuien, numeroOCSiguiente, textoFechaYQuien, compararPorNumeroOC, diasEnOC, siguienteNumeroOC, diasParaVencerOC, esCompleta, esCancelada, estaCerrada, ESTADO_CANCELADA, esPrioritariaOC, porVencerOC,
 } from "@/lib/ordenesCompra";
+import { informeOrdenesCompra } from "@/lib/informeOrdenesCompra";
 import BotonAccion from "./BotonAccion";
 import {
   AbrirTodos, BotonOpcion, CLASE_ENTRADA, Campo, ElegirDeLista as ElegirDeListaBase, ElegirDia, Entrada, Paso, Pregunta, SiNo, usePasos,
@@ -1092,6 +1093,20 @@ function exportarExcel(filas, solapa) {
   XLSX.writeFile(wb, "ordenes-compra-" + (solapa === "general" ? "" : solapa + "-") + hoyLocalISO() + ".xlsx");
 }
 
+// Informe con todas las órdenes (sin los filtros de la tabla): el listado,
+// las pendientes con lo que les falta y los datos a revisar.
+function exportarInforme(ordenes) {
+  const hoy = hoyLocalISO();
+  const wb = XLSX.utils.book_new();
+  for (const { nombre, anchos, filas } of informeOrdenesCompra(ordenes, hoy)) {
+    const ws = XLSX.utils.aoa_to_sheet(filas);
+    ws["!cols"] = anchos.map(wch => ({ wch }));
+    ws["!autofilter"] = { ref: ws["!ref"] };
+    XLSX.utils.book_append_sheet(wb, ws, nombre);
+  }
+  XLSX.writeFile(wb, "Informe Ordenes de Compra " + hoy + ".xlsx");
+}
+
 // Sistema del Departamento de Órdenes de Compra: sus dos planillas, las
 // órdenes de compra y los expedientes que solo llevan la notificación del
 // art. 44. La jefa de la Subdirección también lo usa. Las dos quedan
@@ -1330,6 +1345,10 @@ function PanelOrdenes({ sesion, mostrarToast, solapaInicial }) {
               <X size={12} /> Limpiar filtros
             </button>
           )}
+          <button type="button" onClick={() => exportarInforme(lista)} disabled={!lista.length} title="Excel con todas las órdenes, las pendientes con lo que les falta y los datos a revisar (no usa los filtros)"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 disabled:opacity-40">
+            <FileSpreadsheet size={14} /> Informe
+          </button>
           <button type="button" onClick={() => exportarExcel(filas, solapa)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50">
             <Download size={14} /> Exportar a Excel
           </button>
