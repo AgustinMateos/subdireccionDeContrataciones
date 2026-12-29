@@ -403,7 +403,7 @@ export function FormularioResolucion({ inicial, esJefa, expedientes, onCerrar, o
                     </div>
                   )}
                 </Campo>
-                <Campo pregunta={asigna ? "¿A quién se le asigna?" : "Agente asignado"} ayuda={asigna && !esJefa ? "Durante enero lo asigna Resoluciones." : undefined} ancho>
+                <Campo pregunta={asigna ? "¿A quién se le asigna?" : "Agente asignado"} ayuda={asigna && !esJefa ? "Hasta el 31 de enero lo asigna Resoluciones." : undefined} ancho>
                   {asigna ? elegirAgente
                     : <p className="text-base text-slate-800 py-2">{f.agente || "Sin asignar"} <span className="text-sm text-slate-500">(lo asigna la jefa)</span></p>}
                 </Campo>

@@ -30,14 +30,19 @@ test("en enero Resoluciones asigna; el resto del año, solo la jefa", () => {
   const JEFA = "jefa.subdireccion@pj.gob.ar", DEPTO = "admin.resoluciones@pj.gob.ar";
   const dia = iso => new Date(iso);
   // De medianoche a medianoche de Argentina (UTC-3).
-  assert.equal(puedeAsignar(DEPTO, dia("2027-01-01T02:59:59Z")), false);
+  assert.equal(puedeAsignar(DEPTO, dia("2028-01-01T02:59:59Z")), false);
+  assert.equal(puedeAsignar(DEPTO, dia("2028-01-01T03:00:00Z")), true);
+  // El de 2027 arranca el 29/12/2026 y sigue de corrido.
+  assert.equal(puedeAsignar(DEPTO, dia("2026-12-29T02:59:59Z")), false);
+  assert.equal(puedeAsignar(DEPTO, dia("2026-12-29T03:00:00Z")), true);
+  assert.equal(puedeAsignar(DEPTO, dia("2027-01-01T02:59:59Z")), true);
   assert.equal(puedeAsignar(DEPTO, dia("2027-01-01T03:00:00Z")), true);
   assert.equal(puedeAsignar(DEPTO, dia("2027-02-01T02:59:59Z")), true);
   assert.equal(puedeAsignar(DEPTO, dia("2027-02-01T03:00:00Z")), false);
   assert.equal(puedeAsignar(JEFA, dia("2026-12-29T12:00:00Z")), true);
 
   const datos = { objeto: "X", agente: "LRB", prioritario: true, cantidadOfertas: 3 };
-  assert.deepEqual(soloCamposDeJefa(datos, DEPTO, dia("2026-12-29T12:00:00Z")), { objeto: "X" });
+  assert.deepEqual(soloCamposDeJefa(datos, DEPTO, dia("2026-12-28T12:00:00Z")), { objeto: "X" });
   assert.deepEqual(soloCamposDeJefa(datos, DEPTO, dia("2027-01-15T12:00:00Z")), { objeto: "X", agente: "LRB" });
   assert.deepEqual(soloCamposDeJefa(datos, JEFA, dia("2027-01-15T12:00:00Z")), datos);
 });
