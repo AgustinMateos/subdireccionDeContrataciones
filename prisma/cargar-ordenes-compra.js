@@ -319,6 +319,11 @@ async function main() {
   if (ilegibles.length) console.log("Fechas que no se entendieron (quedaron en observaciones): " + ilegibles.join("; "));
 }
 
-main()
-  .catch(err => { console.error(err); process.exitCode = 1; })
-  .finally(() => prisma.$disconnect());
+// La lectura de la planilla también la usa actualizar-ordenes-compra-planilla.js.
+module.exports = { COLUMNAS_TEXTO, COLUMNAS_FECHA, leerPlanilla };
+
+if (require.main === module) {
+  main()
+    .catch(err => { console.error(err); process.exitCode = 1; })
+    .finally(() => prisma.$disconnect());
+}
