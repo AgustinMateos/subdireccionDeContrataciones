@@ -11,9 +11,9 @@ import { EMAIL_JEFA_SUBDIRECCION, fechaISO } from "@/lib/resoluciones";
 import { esFechaISO } from "@/lib/diasHabiles";
 import {
   AGENTES_ORDENES_COMPRA, QUIEN_LO_TIENE_OC, TIPOS_ORDEN_COMPRA, ESTADOS_ORDEN_COMPRA, PASES_ORDEN_COMPRA, PASOS_ORDEN_COMPRA,
-  CONTROLADORES_ORDENES_COMPRA, numeroOCEntero, ordenesACorrer, avanceOC, cbuCargado, compararOrdenesCompra, fechaYQuien, numeroOCSiguiente, textoFechaYQuien, compararPorNumeroOC, diasEnOC, siguienteNumeroOC, diasParaVencerOC, esTerminadaOC, esFuerzaSeguridad, esCancelada, estaCerrada, ESTADO_CANCELADA, esPrioritariaOC, porVencerOC,
+  CONTROLADORES_ORDENES_COMPRA, numeroOCEntero, ordenesACorrer, avanceOC, cbuCargado, compararOrdenesCompra, fechaYQuien, numeroOCSiguiente, textoFechaYQuien, compararPorNumeroOC, diasEnOC, siguienteNumeroOC, diasParaVencerOC, pendienteDeVencimientoOC, esTerminadaOC, esFuerzaSeguridad, esCancelada, estaCerrada, ESTADO_CANCELADA, esPrioritariaOC, porVencerOC,
 } from "@/lib/ordenesCompra";
-import { informeOrdenesCompra } from "@/lib/informeOrdenesCompra";
+import { fechasQueFaltan, informeOrdenesCompra } from "@/lib/informeOrdenesCompra";
 import BotonAccion from "./BotonAccion";
 import {
   AbrirTodos, BotonOpcion, CLASE_ENTRADA, Campo, ElegirDeLista as ElegirDeListaBase, ElegirDia, Entrada, Paso, Pregunta, SiNo, usePasos,
@@ -452,6 +452,7 @@ function TarjetaFirma({ f, onCambio }) {
 function Vencimiento({ e }) {
   const d = diasParaVencerOC(e);
   if (esFuerzaSeguridad(e)) return <span className="text-slate-400">No vence</span>;
+  if (fechasQueFaltan(e).vencimientoOC) return <span className={"text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap " + ALERTA_ESTILO.amarillo}>sin fecha</span>;
   if (!e.vencimientoOC) return <span className="text-slate-400">-</span>;
   const estilo = d == null ? "" : d < 0 ? ALERTA_ESTILO.rojo : porVencerOC(e) ? ALERTA_ESTILO.amarillo : "";
   return (
@@ -1072,7 +1073,7 @@ function ResumenAgentes({ lista, onElegir }) {
 export const SOLAPAS = [
   { id: "general", etiqueta: "General", incluye: () => true, orden: compararPorNumeroOC },
   { id: "escritorio", etiqueta: "En trámite", incluye: e => !estaCerrada(e) },
-  { id: "porVencer", etiqueta: "Vencidas y por vencer", incluye: porVencerOC },
+  { id: "porVencer", etiqueta: "Vencidas, por vencer y pendientes", incluye: pendienteDeVencimientoOC },
   { id: "prioritarios", etiqueta: "Prioritarias", incluye: e => !estaCerrada(e) && esPrioritariaOC(e) },
   { id: "completas", etiqueta: "Completas", incluye: esTerminadaOC },
   { id: "canceladas", etiqueta: "Canceladas", incluye: esCancelada },
@@ -1307,7 +1308,12 @@ function PanelOrdenes({ sesion, mostrarToast, solapaInicial }) {
         <span className={"inline-block whitespace-nowrap text-[11px] font-medium px-1.5 py-0.5 rounded border " + ALERTA_ESTILO[alertaDias(dias)]}>{dias} día{dias !== 1 ? "s" : ""}</span>
       );
     } },
-    { titulo: "Vto. art. 44", ancho: "min-w-[90px]", celda: e => (esFuerzaSeguridad(e) ? <span className="text-slate-400">No lleva</span> : txt("vtoArt44")(e)) },
+    { titulo: "Vto. art. 44", ancho: "min-w-[90px]", celda: e => (esFuerzaSeguridad(e) ? <span className="text-slate-400">No lleva</span> : (
+      <>
+        {txt("vtoArt44")(e)}
+        {fechasQueFaltan(e).notificacion44 && <span className={"mt-0.5 inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded border whitespace-nowrap " + ALERTA_ESTILO.amarillo}>sin notificar</span>}
+      </>
+    )) },
     { titulo: "Vto. OC", ancho: "min-w-[110px]", celda: e => <Vencimiento e={e} /> },
     { titulo: "Prov./Servicio", ancho: "min-w-[110px]",
       filtro: <FiltroColumna valor={f.tipo} etiqueta="Todos" opciones={opciones.tipo} onChange={v => set("tipo", v)} />,

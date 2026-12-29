@@ -160,7 +160,7 @@ export default function InicioSubdireccion({ onIr, mostrarToast }) {
     },
     {
       titulo: "Vencimientos", Icono: CalendarClock, tono: "red",
-      detalle: "Ofertas en " + DIAS_POR_VENCER + " días · OC vencidas o en " + DIAS_AVISO_VENCIMIENTO_OC,
+      detalle: "Ofertas en " + DIAS_POR_VENCER + " días · OC vencidas, en " + DIAS_AVISO_VENCIMIENTO_OC + " días, sin fecha o sin notificar el art. 44",
       filas: [
         { area: "Resoluciones", items: res_(null, resEnTramite?.filter(vencePronto)), ir: () => onIr("expedientes", "escritorio") },
         { area: OC, items: ord_("porVencer"), ir: () => onIr("ordenesCompra", "porVencer") },
@@ -228,7 +228,7 @@ export default function InicioSubdireccion({ onIr, mostrarToast }) {
           onPanel={() => onIr("ordenesCompra")}
           cifras={ord.datos && [
             { etiqueta: "En trámite", items: ord_("escritorio"), ir: () => onIr("ordenesCompra", "escritorio") },
-            { etiqueta: "Vencidas y por vencer", items: ord_("porVencer"), ir: () => onIr("ordenesCompra", "porVencer") },
+            { etiqueta: "Vencidas, por vencer y pendientes", items: ord_("porVencer"), ir: () => onIr("ordenesCompra", "porVencer") },
             { etiqueta: "Sin pase (en el depto.)", items: ord_(null, ordEnTramite.filter(e => !String(e.pase || "").trim())), ir: () => onIr("ordenesCompra", "escritorio") },
             { etiqueta: "Completas", items: ord_("completas"), ir: () => onIr("ordenesCompra", "completas") },
           ]}

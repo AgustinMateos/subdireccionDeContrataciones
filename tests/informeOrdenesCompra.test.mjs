@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { esFuerzaSeguridad, esTerminadaOC } from "../lib/estadoOC.js";
-import { fechaDeTexto, informeOrdenesCompra } from "../lib/informeOrdenesCompra.js";
+import { fechaDeTexto, fechasQueFaltan, informeOrdenesCompra } from "../lib/informeOrdenesCompra.js";
 
 const HOY = "2026-12-28";
 const oc = x => ({ exp: "13-00001/2026", numeroOC: "1", objeto: "LIMPIEZA", organismo: "JUZGADO 1", numeroResol: "4600/26", fechaResol: "2026-12-18T00:00:00.000Z",
@@ -63,4 +63,17 @@ test("las de las fuerzas no vencen ni llevan art. 44; con la OC notificada no es
   assert.equal(esTerminadaOC({ notificada: "06/10/2026" }), true);
   assert.equal(esTerminadaOC({ notificada: "06/10/2026", estado: "CANCELADA" }), false);
   assert.equal(esTerminadaOC({ notificada: null, estado: "EN TRAMITE" }), false);
+});
+
+test("qué fechas le faltan a una OC en trámite", () => {
+  const falta = x => { const f = fechasQueFaltan(oc(x)); return [f.notificacion44, f.vencimientoOC]; };
+  assert.deepEqual(falta({}), [false, false]);
+  assert.deepEqual(falta({ notificacion44: null }), [true, false]);
+  assert.deepEqual(falta({ vencimientoOC: null }), [false, true]);
+  const nada = { notificacion44: null, vencimientoOC: null };
+  assert.deepEqual(falta(nada), [true, true]);
+  // Las que no se notifican, las terminadas y las canceladas, no.
+  for (const x of [{ proveedor: "POLICIA FEDERAL ARGENTINA" }, { vtoArt44: "NO LLEVA" }, { notificacion44: "NO LLEVA" }, { notificada: "28/12/2026" }, { estado: "CANCELADA" }]) {
+    assert.deepEqual(falta({ ...nada, ...x }), [false, false], JSON.stringify(x));
+  }
 });
