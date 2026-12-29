@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { CAMPOS_DE_RESOLUCIONES, EMAIL_JEFA_SUBDIRECCION, datosResolucion, pideMotivoResolucion, faltaDelDictamen, faltaDelEscrito, sinCamposDeResoluciones, soloCamposDeJefa } from "@/lib/resoluciones";
+import { CAMPOS_DE_RESOLUCIONES, EMAIL_JEFA_SUBDIRECCION, datosResolucion, pideMotivoResolucion, faltaDelDictamen, faltaDelEscrito, puedeAsignar, sinCamposDeResoluciones, soloCamposDeJefa } from "@/lib/resoluciones";
 import { INCLUDE_RESOLUCION, avisarSiActivaRenovacion, errorDeAgente, avisarSiEsJefa, cambiosParaAuditoria, conAsignacion, marcarAsignado, conPlanObras, conPrestamo, conReingreso, conUltimoMovPorSector, registrosDeCambios, sesionResoluciones } from "@/lib/resolucionesServidor";
 import { registrarAuditoria } from "@/lib/auditoria";
 
@@ -15,7 +15,8 @@ export async function PUT(request, { params }) {
   const existente = await prisma.expedienteResolucion.findUnique({ where: { id } });
   if (!existente) return NextResponse.json({ error: "No encontrado" }, { status: 404 });
 
-  // Si no es la jefa, la asignación y la prioridad quedan como estaban.
+  // Si no es la jefa, la asignación (salvo en enero) y la prioridad quedan
+  // como estaban.
   // La jefa no cambia tipo de resolución, estado, sector actual ni los
   // datos del expediente (solo agente y prioridad).
   // Si cambia el sector, el último movimiento pasa a ser hoy. La fecha de
@@ -52,7 +53,8 @@ export async function PUT(request, { params }) {
 // (con FRACASA / AUTORIZA, también `autorizaTipo` y `autorizaNumero`)
 // o `{ estado }` (cualquier usuario de Resoluciones, queda en el
 // historial); `{ situacion }` (estado general: Resoluciones y la jefa);
-// `{ agente }` o `{ prioritario }` solo la jefa de la Subdirección.
+// `{ agente }` o `{ prioritario }` solo la jefa de la Subdirección (en
+// enero, el agente también Resoluciones).
 export async function PATCH(request, { params }) {
   const { id } = await params;
   const session = await sesionResoluciones();
@@ -61,7 +63,7 @@ export async function PATCH(request, { params }) {
   if (session.user.email === EMAIL_JEFA_SUBDIRECCION && CAMPOS_DE_RESOLUCIONES.some(k => k in body)) {
     return NextResponse.json({ error: "Tipo de resolución, estado y sector actual los modifica Resoluciones" }, { status: 403 });
   }
-  if (("agente" in body || "prioritario" in body) && session.user.email !== EMAIL_JEFA_SUBDIRECCION) {
+  if (("agente" in body && !puedeAsignar(session.user.email)) || ("prioritario" in body && session.user.email !== EMAIL_JEFA_SUBDIRECCION)) {
     return NextResponse.json({ error: "Solo la jefa de la Subdirección puede cambiar la asignación o la prioridad" }, { status: 403 });
   }
   const existente = await prisma.expedienteResolucion.findUnique({ where: { id } });

@@ -2,7 +2,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentePermitido, normalizarSiglaAgente } from "../lib/resoluciones.js";
+import { agentePermitido, normalizarSiglaAgente, puedeAsignar, soloCamposDeJefa } from "../lib/resoluciones.js";
 
 const ACTIVOS = ["LRB", "MLA", "JC", "SR", "AUG"];
 
@@ -24,4 +24,20 @@ test("si el expediente ya lo tenía, se puede guardar igual", () => {
 test("la sigla se guarda en mayúsculas y sin espacios", () => {
   assert.equal(normalizarSiglaAgente("  l rb "), "LRB");
   assert.equal(normalizarSiglaAgente(null), "");
+});
+
+test("en enero Resoluciones asigna; el resto del año, solo la jefa", () => {
+  const JEFA = "jefa.subdireccion@pj.gob.ar", DEPTO = "admin.resoluciones@pj.gob.ar";
+  const dia = iso => new Date(iso);
+  // De medianoche a medianoche de Argentina (UTC-3).
+  assert.equal(puedeAsignar(DEPTO, dia("2027-01-01T02:59:59Z")), false);
+  assert.equal(puedeAsignar(DEPTO, dia("2027-01-01T03:00:00Z")), true);
+  assert.equal(puedeAsignar(DEPTO, dia("2027-02-01T02:59:59Z")), true);
+  assert.equal(puedeAsignar(DEPTO, dia("2027-02-01T03:00:00Z")), false);
+  assert.equal(puedeAsignar(JEFA, dia("2026-12-29T12:00:00Z")), true);
+
+  const datos = { objeto: "X", agente: "LRB", prioritario: true, cantidadOfertas: 3 };
+  assert.deepEqual(soloCamposDeJefa(datos, DEPTO, dia("2026-12-29T12:00:00Z")), { objeto: "X" });
+  assert.deepEqual(soloCamposDeJefa(datos, DEPTO, dia("2027-01-15T12:00:00Z")), { objeto: "X", agente: "LRB" });
+  assert.deepEqual(soloCamposDeJefa(datos, JEFA, dia("2027-01-15T12:00:00Z")), datos);
 });

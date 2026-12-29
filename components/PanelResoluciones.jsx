@@ -11,7 +11,7 @@ import { hoyLocalISO } from "@/lib/mesaEntradas";
 import { sumarDiasHabiles } from "@/lib/diasHabiles";
 import {
   FUEROS_RESOLUCIONES, TIPOS_CONTRATACION_RESOLUCIONES, TIPOS_RESOLUCION, SECTORES_RESOLUCIONES,
-  ESTADOS_RESOLUCION, EMAIL_JEFA_SUBDIRECCION, compararResoluciones, esFracasoODesierta, esFinalizado, ESTADOS_GENERALES, ETIQUETA_ESTADO_GENERAL, estadoGeneral, esParaAdjudicar, TIPOS_PARA_ADJUDICAR, esPrioritario,
+  ESTADOS_RESOLUCION, EMAIL_JEFA_SUBDIRECCION, puedeAsignar, compararResoluciones, esFracasoODesierta, esFinalizado, ESTADOS_GENERALES, ETIQUETA_ESTADO_GENERAL, estadoGeneral, esParaAdjudicar, TIPOS_PARA_ADJUDICAR, esPrioritario,
   estaFueraDeResoluciones, faltaDelDictamen, faltaDelEscrito, fechaISO, EVENTO_CAMBIOS_RESOLUCIONES, FRACASA_AUTORIZA, esFracasaAutoriza, textoAutoriza,
   pideMotivoResolucion,
 } from "@/lib/resoluciones";
@@ -114,6 +114,8 @@ export function FormularioResolucion({ inicial, esJefa, expedientes, onCerrar, o
 
   // Al editar, la jefa solo cambia agente y prioridad de los datos.
   const fijo = esJefa && !!inicial;
+  // En enero Resoluciones también elige el agente.
+  const asigna = esJefa || puedeAsignar(null);
   // Se asigna solo a agentes activos; el que ya tenía el expediente queda
   // como opción aunque se haya desactivado.
   const agentesResoluciones = useAgentesResoluciones();
@@ -126,8 +128,9 @@ export function FormularioResolucion({ inicial, esJefa, expedientes, onCerrar, o
     <CargaPorAgente expedientes={expedientes} activos={agentesResoluciones.activos} elegido={f.agente} onElegir={v => set("agente", v)} />
   </> : <p className="text-sm text-slate-500 py-2">Cargando agentes...</p>;
   // Pasos abiertos: en un alta, el primero; al editar, dónde está y cómo
-  // sigue (la jefa, el expediente, donde asigna).
-  const pasos = usePasos(!inicial ? { 1: true } : fijo ? { 1: true } : { 4: true }, n => resumenPaso(n, f));
+  // sigue (la jefa, el expediente, donde asigna; en enero, también
+  // Resoluciones si falta asignarlo).
+  const pasos = usePasos(!inicial ? { 1: true } : fijo ? { 1: true } : asigna && !agenteAnterior ? { 1: true, 4: true } : { 4: true }, n => resumenPaso(n, f));
   const paso = pasos.paso;
   const proxima = useProximaRenovacion(f);
 
@@ -400,8 +403,8 @@ export function FormularioResolucion({ inicial, esJefa, expedientes, onCerrar, o
                     </div>
                   )}
                 </Campo>
-                <Campo pregunta="Agente asignado" ancho>
-                  {esJefa ? elegirAgente
+                <Campo pregunta={asigna ? "¿A quién se le asigna?" : "Agente asignado"} ayuda={asigna && !esJefa ? "Durante enero lo asigna Resoluciones." : undefined} ancho>
+                  {asigna ? elegirAgente
                     : <p className="text-base text-slate-800 py-2">{f.agente || "Sin asignar"} <span className="text-sm text-slate-500">(lo asigna la jefa)</span></p>}
                 </Campo>
                 {esJefa && (
@@ -1216,8 +1219,8 @@ export const SOLAPAS = [
   { id: "finalizados", etiqueta: "Finalizados", incluye: esFinalizado,
     muestra: "Estado general Finalizado: ya terminaron y no cuentan días en el sector.",
     orden: "Primero los prioritarios; después " + POR_VENCIMIENTO + "." },
-  // Para que la jefa de la Subdirección asigne lo pendiente.
-  { id: "sinAsignar", etiqueta: "Sin asignar", incluye: e => !esFinalizado(e) && !String(e.agente || "").trim(), soloJefa: true,
+  // Para asignar lo pendiente: la jefa y, en enero, Resoluciones.
+  { id: "sinAsignar", etiqueta: "Sin asignar", incluye: e => !esFinalizado(e) && !String(e.agente || "").trim(), soloSiAsigna: true,
     muestra: "En trámite y sin agente: los que falta asignar.",
     orden: "Primero los prioritarios; después " + POR_VENCIMIENTO + ". Los fracasados y desiertas, al final." },
 ];
@@ -1374,7 +1377,7 @@ export default function PanelResoluciones({ sesion, mostrarToast, solapaInicial,
     };
   }, [lista]);
 
-  const solapas = SOLAPAS.filter(s => !s.soloJefa || esJefa);
+  const solapas = SOLAPAS.filter(s => !s.soloSiAsigna || puedeAsignar(sesion.email));
   const deLaSolapa = useMemo(() => lista.filter(SOLAPAS.find(s => s.id === solapa).incluye), [lista, solapa]);
   const filas = useMemo(() => deLaSolapa.filter(e => {
     if (f.exp && !norm(expConPrefijo(e) + " " + (e.numero || "") + " " + (esFracasaAutoriza(e) ? e.autorizaNumero || "" : "")).includes(norm(expParaBuscar(f.exp)))) return false;
