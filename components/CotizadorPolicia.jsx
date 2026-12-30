@@ -4,8 +4,9 @@ import { useState, useMemo, useEffect } from "react";
 import * as XLSX from "xlsx";
 import { CheckCircle2, Download, Shield, CalendarDays, FileText } from "lucide-react";
 import { FUERZAS_SEGURIDAD, PERIODICIDADES_POLICIA, FERIADOS_2026, NOMBRES_MES } from "@/lib/constants";
-import { calcularDiasServicio, diasServicioPorMes, fmtMoneda, fmtFecha } from "@/lib/utils";
+import { diasServicioPorMes, fmtMoneda, fmtFecha } from "@/lib/utils";
 import { armarPase } from "@/lib/paseContaduria";
+import { modulosPorDias, combinarModalidades } from "@/lib/cotizacionPolicia";
 import { mismoExp, normalizarExp } from "@/lib/numeroExpediente";
 import { inhabilesJudicialesDe } from "@/lib/diasHabiles";
 
@@ -15,11 +16,12 @@ const conInhabilesJudiciales = (feriados, anios) =>
   [...new Set([...feriados, ...inhabilesJudicialesDe(anios)])].sort().join(", ");
 export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarYVincular }) {
   const [fuerza, setFuerza] = useState("PFA");
-  const [periodicidad, setPeriodicidad] = useState("lv_habiles");
+  // Una o más modalidades a la vez; cada una con sus módulos por día y oficiales
+  // (se conservan si se la saca y se la vuelve a elegir).
+  const [elegidas, setElegidas] = useState(["lv_habiles"]);
+  const [configModalidad, setConfigModalidad] = useState({}); // { lv_habiles: { modulosPorDia: "2", oficiales: "1" }, ... }
   const [fechaInicio, setFechaInicio] = useState("2026-09-01");
   const [fechaFin, setFechaFin] = useState("2026-12-31");
-  const [modulosPorDia, setModulosPorDia] = useState("1");
-  const [cantidadOficiales, setCantidadOficiales] = useState("1");
   const [modoValor, setModoValor] = useState("uniforme"); // "uniforme" | "mensual"
   const [valorModulo, setValorModulo] = useState("");
   const [valoresPorMes, setValoresPorMes] = useState({}); // { "2026-09": "45000", ... }
@@ -63,39 +65,61 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
     return new Set(feriadosTexto.split(",").map(f => f.trim()).filter(Boolean));
   }, [feriadosTexto]);
 
-  const { dias } = useMemo(
-    () => calcularDiasServicio(fechaInicio, fechaFin, periodicidad, feriadosSet),
-    [fechaInicio, fechaFin, periodicidad, feriadosSet]
-  );
-
-  const discontinua = periodicidad === "discontinua";
-
-  // En la discontinua no se cuentan días: van todos los meses del período, y
-  // los módulos de cada uno se cargan a mano.
-  const mesesDetalle = useMemo(
-    () => (discontinua ? mesesDelPeriodo(fechaInicio, fechaFin) : diasServicioPorMes(fechaInicio, fechaFin, periodicidad, feriadosSet)),
-    [discontinua, fechaInicio, fechaFin, periodicidad, feriadosSet]
-  );
-
   function numero(v) {
-    return Number(String(v).replace(/\./g, "").replace(",", ".")) || 0;
+    return Number(String(v ?? "").replace(/\./g, "").replace(",", ".")) || 0;
   }
 
+  const configDe = key => ({ modulosPorDia: "1", oficiales: "1", ...configModalidad[key] });
+
+  function cambiarConfig(key, campo, valor) {
+    setConfigModalidad(prev => ({ ...prev, [key]: { ...prev[key], [campo]: valor } }));
+  }
+
+  function alternarModalidad(key) {
+    if (elegidas.includes(key) && elegidas.length === 1) {
+      mostrarToast("Tiene que quedar al menos una modalidad: elegí otra antes de sacar esta");
+      return;
+    }
+    setElegidas(prev => (prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]));
+  }
+
+  // Días de cada modalidad, mes a mes. En la discontinua no se cuentan: van
+  // todos los meses del período y los módulos se cargan a mano.
+  const mesesPorModalidad = useMemo(
+    () => PERIODICIDADES_POLICIA.filter(p => elegidas.includes(p.key)).map(p => ({
+      ...p,
+      meses: p.key === "discontinua"
+        ? mesesDelPeriodo(fechaInicio, fechaFin)
+        : diasServicioPorMes(fechaInicio, fechaFin, p.key, feriadosSet),
+    })),
+    [elegidas, fechaInicio, fechaFin, feriadosSet]
+  );
+
   const valorModuloNum = numero(valorModulo);
-  const modulosPorDiaNum = Number(modulosPorDia) || 0;
-  const oficialesNum = Number(cantidadOficiales) || 1;
 
-  // Desglose mensual: módulos y monto por mes, usando el valor uniforme o el de cada mes según el modo.
-  const desgloseMensual = mesesDetalle.map(m => {
-    const modulos = discontinua ? numero(modulosPorMes[m.mes]) : m.dias * modulosPorDiaNum * oficialesNum;
-    const valorDelMes = modoValor === "uniforme" ? valorModuloNum : numero(valoresPorMes[m.mes]);
-    return { ...m, modulos, valorModulo: valorDelMes, monto: modulos * valorDelMes };
-  });
+  const { modalidades, desglose: desgloseMensual, totalModulos, costoTotal } = combinarModalidades(
+    mesesPorModalidad.map(m => {
+      if (m.key === "discontinua") {
+        return {
+          ...m, modulosPorDia: null, oficiales: null,
+          meses: m.meses.map(x => ({ ...x, dias: null, modulos: numero(modulosPorMes[x.mes]) })),
+        };
+      }
+      const modulosPorDia = Number(configDe(m.key).modulosPorDia) || 0;
+      const oficiales = Number(configDe(m.key).oficiales) || 1;
+      return { ...m, modulosPorDia, oficiales, meses: modulosPorDias(m.meses, modulosPorDia, oficiales) };
+    }),
+    mes => (modoValor === "uniforme" ? valorModuloNum : numero(valoresPorMes[mes]))
+  );
 
-  const totalModulos = desgloseMensual.reduce((s, m) => s + m.modulos, 0);
-  const costoTotal = desgloseMensual.reduce((s, m) => s + m.monto, 0);
+  const varias = modalidades.length > 1;
+  const unica = varias ? null : modalidades[0];
+  const conDiscontinua = elegidas.includes("discontinua");
+  const conDias = modalidades.some(m => m.key !== "discontinua");
+  const mesesDiscontinua = modalidades.find(m => m.key === "discontinua")?.meses || [];
+  // La que quedó elegida sin aportar módulos (sin días en el período o sin cargar).
+  const sinModulos = modalidades.find(m => m.modulos === 0);
   const fuerzaSeleccionada = FUERZAS_SEGURIDAD.find(f => f.key === fuerza);
-  const periodicidadSeleccionada = PERIODICIDADES_POLICIA.find(p => p.key === periodicidad);
 
   const pase = armarPase({
     exp: normalizarExp(expNro.trim()), fuerza: fuerzaSeleccionada.nombre, destino: objeto.trim(), inicio: fechaInicio, fin: fechaFin,
@@ -159,12 +183,16 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
     setValoresPorMes(prev => ({ ...prev, [mes]: valor }));
   }
 
-  function exportarExcel() {
-    if (discontinua ? totalModulos === 0 : dias === 0) {
-      mostrarToast(discontinua ? "Cargá los módulos de cada mes" : "Revisá las fechas: no hay días de servicio calculados");
-      return;
-    }
+  function avisoSinModulos() {
+    return sinModulos.key === "discontinua"
+      ? "Cargá los módulos de cada mes de la modalidad discontinua"
+      : sinModulos.label + ": no suma módulos. Revisá las fechas y los módulos por día" + (varias ? ", o sacá esa modalidad" : "");
+  }
 
+  function exportarExcel() {
+    if (sinModulos) { mostrarToast(avisoSinModulos()); return; }
+
+    const diasODiscontinua = d => (d == null ? "-" : d);
     const filas = [
       ["CONSEJO DE LA MAGISTRATURA"],
       ["PODER JUDICIAL DE LA NACIÓN"],
@@ -174,16 +202,30 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
       [objeto || "-"],
       [],
       ["Fuerza", fuerzaSeleccionada.nombre],
-      ["Modalidad del servicio", periodicidadSeleccionada.label],
+      ...(varias ? [] : [["Modalidad del servicio", unica.label]]),
       ["Fecha de inicio", fmtFecha(fechaInicio)],
       ["Fecha de finalización", fmtFecha(fechaFin)],
-      ...(discontinua
-        ? [["Módulos", "Cantidad por mes (ver detalle)"]]
-        : [["Días de servicio calculados", dias], ["Módulos por día", modulosPorDiaNum], ["Cantidad de oficiales", oficialesNum]]),
+      ...(varias
+        ? []
+        : unica.key === "discontinua"
+          ? [["Módulos", "Cantidad por mes (ver detalle)"]]
+          : [["Días de servicio calculados", unica.dias], ["Módulos por día", unica.modulosPorDia], ["Cantidad de oficiales", unica.oficiales]]),
       ["Valor del módulo", modoValor === "uniforme" ? "Uniforme: " + fmtMoneda(valorModuloNum) : "Variable por mes (ver detalle)"],
       [],
-      ["Detalle mensual", "Días", "Módulos", "Valor módulo", "Monto"],
-      ...desgloseMensual.map(m => [m.etiqueta, discontinua ? "-" : m.dias, m.modulos, m.valorModulo, m.monto]),
+      ...(varias
+        ? [
+            ["Modalidad del servicio", "Días", "Módulos por día", "Oficiales", "Total módulos", "Monto"],
+            ...modalidades.map(m => [m.label, diasODiscontinua(m.dias), diasODiscontinua(m.modulosPorDia), diasODiscontinua(m.oficiales), m.modulos, m.monto]),
+            [],
+            ["Detalle mensual", ...modalidades.map(m => "Módulos: " + m.label), "Total módulos", "Valor módulo", "Monto"],
+            ...desgloseMensual.map(m => [
+              m.etiqueta, ...modalidades.map(x => m.porModalidad[x.key]?.modulos || 0), m.modulos, m.valorModulo, m.monto,
+            ]),
+          ]
+        : [
+            ["Detalle mensual", "Días", "Módulos", "Valor módulo", "Monto"],
+            ...desgloseMensual.map(m => [m.etiqueta, diasODiscontinua(m.porModalidad[unica.key].dias), m.modulos, m.valorModulo, m.monto]),
+          ]),
       [],
       ["Total de módulos", totalModulos],
       ["Costo total estimado", costoTotal],
@@ -192,7 +234,9 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
     ];
 
     const ws = XLSX.utils.aoa_to_sheet(filas);
-    ws["!cols"] = [{ wch: 28 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 16 }];
+    ws["!cols"] = varias
+      ? [{ wch: 30 }, ...Array.from({ length: Math.max(5, modalidades.length + 3) }, () => ({ wch: 18 }))]
+      : [{ wch: 28 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 16 }];
     ws["!merges"] = [
       { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } },
       { s: { r: 1, c: 0 }, e: { r: 1, c: 4 } },
@@ -207,10 +251,7 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
   }
 
   function aprobarYVincular() {
-    if (discontinua && totalModulos === 0) {
-      mostrarToast("Cargá los módulos de cada mes antes de aprobar");
-      return;
-    }
+    if (sinModulos) { mostrarToast(avisoSinModulos()); return; }
     if (costoTotal <= 0) {
       mostrarToast("Cargá el valor del módulo antes de aprobar");
       return;
@@ -222,19 +263,28 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
     onAprobarYVincular({
       expNro: expNro.trim(),
       fuerza,
-      periodicidad,
+      // Con más de una modalidad, el detalle de cada una va en `modalidades`.
+      periodicidad: varias ? null : unica.key,
       periodo: { inicio: fechaInicio, fin: fechaFin },
-      dias: discontinua ? null : dias,
-      modulosPorDia: discontinua ? null : modulosPorDiaNum,
-      cantidadOficiales: discontinua ? null : oficialesNum,
+      dias: varias ? null : unica.dias,
+      modulosPorDia: varias ? null : unica.modulosPorDia,
+      cantidadOficiales: varias ? null : unica.oficiales,
+      modalidades: modalidades.map(m => ({
+        periodicidad: m.key, etiqueta: m.label, dias: m.dias, modulosPorDia: m.modulosPorDia,
+        cantidadOficiales: m.oficiales, totalModulos: m.modulos, monto: m.monto,
+      })),
       totalModulos,
       costoTotal,
       objeto,
       desglose: desgloseMensual.map(m => ({
-        mes: m.mes, etiqueta: m.etiqueta, dias: discontinua ? null : m.dias, modulos: m.modulos, valorModulo: m.valorModulo, monto: m.monto,
+        mes: m.mes, etiqueta: m.etiqueta, dias: varias ? null : m.porModalidad[unica.key].dias,
+        modulos: m.modulos, valorModulo: m.valorModulo, monto: m.monto,
       })),
       texto:
-        "Cotizador de policía adicional aprobado: " + fuerzaSeleccionada.nombre + ", " + periodicidadSeleccionada.label +
+        "Cotizador de policía adicional aprobado: " + fuerzaSeleccionada.nombre + ", " +
+        modalidades.map(m => m.label + (varias
+          ? " (" + (m.oficiales == null ? "" : m.oficiales + " of. × " + m.modulosPorDia.toLocaleString("es-AR") + " mód./día, ") + m.modulos.toLocaleString("es-AR") + " mód.)"
+          : "")).join(" + ") +
         ", " + totalModulos.toLocaleString("es-AR") + " módulos = " + fmtMoneda(costoTotal) + ".",
     });
   }
@@ -283,15 +333,16 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-600 mb-2">Modalidad del servicio</label>
+          <label className="block text-xs font-medium text-slate-600 mb-2">Modalidad del servicio <span className="font-normal text-slate-400">(podés elegir más de una)</span></label>
           <div className="flex flex-wrap gap-1.5">
             {PERIODICIDADES_POLICIA.map(p => (
               <button
                 key={p.key}
                 type="button"
-                onClick={() => setPeriodicidad(p.key)}
+                aria-pressed={elegidas.includes(p.key)}
+                onClick={() => alternarModalidad(p.key)}
                 className={"text-xs font-medium px-3 py-1.5 rounded-full border transition-colors " +
-                  (periodicidad === p.key ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-600 hover:border-slate-500")}
+                  (elegidas.includes(p.key) ? "bg-slate-900 text-white border-slate-900" : "border-slate-300 text-slate-600 hover:border-slate-500")}
               >
                 {p.label}
               </button>
@@ -299,7 +350,7 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
           </div>
         </div>
 
-        <div className="grid sm:grid-cols-4 gap-4">
+        <div className="grid sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">Fecha de inicio</label>
             <input type="date" max="9999-12-31" value={fechaInicio} onChange={e => setFechaInicio(e.target.value)}
@@ -316,29 +367,44 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
             <input type="date" max="9999-12-31" value={fechaFin} onChange={e => setFechaFin(e.target.value)}
               className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800" />
           </div>
-          {!discontinua && <>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Módulos por día</label>
-            <input type="number" step="0.5" min="0" value={modulosPorDia} onChange={e => setModulosPorDia(e.target.value)}
-              className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Cantidad de oficiales</label>
-            <input type="number" min="1" value={cantidadOficiales} onChange={e => setCantidadOficiales(e.target.value)}
-              className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800" />
-          </div>
-          </>}
         </div>
 
-        {discontinua && (
+        {conDias && (
+          <div className="space-y-2">
+            {modalidades.filter(m => m.key !== "discontinua").map(m => (
+              <div key={m.key} className="grid sm:grid-cols-4 gap-4 items-end border border-slate-200 rounded-lg p-3">
+                <div className="sm:pb-2">
+                  <div className="text-sm font-medium text-slate-900">{m.label}</div>
+                  <div className="text-[11px] text-slate-400">{m.dias || 0} días de servicio</div>
+                </div>
+                <div>
+                  <label htmlFor={"oficiales-" + m.key} className="block text-xs font-medium text-slate-600 mb-1">Cantidad de oficiales</label>
+                  <input id={"oficiales-" + m.key} type="number" min="1" value={configDe(m.key).oficiales} onChange={e => cambiarConfig(m.key, "oficiales", e.target.value)}
+                    className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                </div>
+                <div>
+                  <label htmlFor={"modulos-" + m.key} className="block text-xs font-medium text-slate-600 mb-1">Módulos por día (cada oficial)</label>
+                  <input id={"modulos-" + m.key} type="number" step="0.5" min="0" value={configDe(m.key).modulosPorDia} onChange={e => cambiarConfig(m.key, "modulosPorDia", e.target.value)}
+                    className="w-full text-sm border border-slate-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-slate-800" />
+                </div>
+                <div className="sm:pb-2 text-sm text-slate-600">
+                  <span className="font-semibold text-slate-900">{m.modulos.toLocaleString("es-AR")}</span> módulos
+                  {m.monto > 0 && <span className="block text-[11px] text-slate-400">{fmtMoneda(m.monto)}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {conDiscontinua && (
           <div>
-            <label className="block text-xs font-medium text-slate-600 mb-1">Módulos por mes</label>
+            <label className="block text-xs font-medium text-slate-600 mb-1">Módulos por mes{varias ? " · Discontinua" : ""}</label>
             <p className="text-[11px] text-slate-400 mb-2">Servicio discontinuo: no se cuentan días. Cargá el total de módulos de cada mes (todos los oficiales).</p>
-            {mesesDetalle.length === 0 ? (
+            {mesesDiscontinua.length === 0 ? (
               <p className="text-xs text-slate-400">Elegí fechas de inicio y fin para poder cargar los módulos de cada mes.</p>
             ) : (
               <div className="grid sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {mesesDetalle.map(m => (
+                {mesesDiscontinua.map(m => (
                   <div key={m.mes}>
                     <label className="block text-[11px] font-medium text-slate-500 mb-1">{m.etiqueta}</label>
                     <input
@@ -371,7 +437,7 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
           </div>
         </div>
 
-        {!discontinua && <details className="text-xs">
+        {conDias && <details className="text-xs">
           <summary className="cursor-pointer text-slate-500 hover:text-slate-800 flex items-center gap-1.5 w-fit">
             <CalendarDays size={13} /> Ver / editar feriados considerados ({feriadosSet.size})
             {estadoFeriados === "cargando" && <span className="text-slate-400"> · trayendo feriados de {aniosServicio.replace(/,/g, ", ")}...</span>}
@@ -423,11 +489,11 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
           </div>
         ) : (
           <div>
-            {mesesDetalle.length === 0 ? (
+            {desgloseMensual.length === 0 ? (
               <p className="text-xs text-slate-400">Elegí fechas de inicio y fin para poder cargar el valor de cada mes.</p>
             ) : (
               <div className="grid sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {mesesDetalle.map(m => (
+                {desgloseMensual.map(m => (
                   <div key={m.mes}>
                     <label className="block text-[11px] font-medium text-slate-500 mb-1">{m.etiqueta}</label>
                     <div className="flex items-center gap-1.5">
@@ -449,15 +515,19 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
 
       <div className="grid sm:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
-          <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">{discontinua ? "Meses del período" : "Días de servicio calculados"}</div>
-          <div className="text-2xl font-semibold text-slate-900">{discontinua ? mesesDetalle.length : dias}</div>
+          <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">{unica && conDias ? "Días de servicio calculados" : "Meses del período"}</div>
+          <div className="text-2xl font-semibold text-slate-900">{unica && conDias ? unica.dias || 0 : desgloseMensual.length}</div>
           <p className="text-[11px] text-slate-400 mt-1">Entre {fmtFecha(fechaInicio)} y {fmtFecha(fechaFin)}</p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <div className="text-[11px] uppercase tracking-wide text-slate-500 mb-1">Total de módulos</div>
           <div className="text-2xl font-semibold text-slate-900">{totalModulos.toLocaleString("es-AR")}</div>
           <p className="text-[11px] text-slate-400 mt-1">
-            {discontinua ? "Suma de los módulos cargados por mes" : <>{dias} días × {modulosPorDia || 0} módulo(s) × {cantidadOficiales || 1} oficial(es)</>}
+            {varias
+              ? modalidades.map(m => <span key={m.key} className="block">{m.label}: {m.modulos.toLocaleString("es-AR")}</span>)
+              : conDiscontinua
+                ? "Suma de los módulos cargados por mes"
+                : <>{unica.dias || 0} días × {unica.modulosPorDia} módulo(s) × {unica.oficiales} oficial(es)</>}
           </p>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-5">
@@ -467,7 +537,7 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
         </div>
       </div>
 
-      {mesesDetalle.length > 0 && (
+      {desgloseMensual.length > 0 && (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Desglose mensual</h3>
@@ -477,8 +547,10 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
               <thead>
                 <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500 border-b border-slate-100">
                   <th className="py-2.5 px-5">Mes</th>
-                  {!discontinua && <th className="py-2.5 px-5">Días de servicio</th>}
-                  <th className="py-2.5 px-5">Módulos</th>
+                  {varias
+                    ? modalidades.map(m => <th key={m.key} className="py-2.5 px-5">{m.label}</th>)
+                    : conDias && <th className="py-2.5 px-5">Días de servicio</th>}
+                  <th className="py-2.5 px-5">{varias ? "Total módulos" : "Módulos"}</th>
                   <th className="py-2.5 px-5">Valor módulo</th>
                   <th className="py-2.5 px-5">Monto</th>
                 </tr>
@@ -487,7 +559,17 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
                 {desgloseMensual.map(m => (
                   <tr key={m.mes} className="border-b border-slate-50 last:border-0">
                     <td className="py-2 px-5 font-medium text-slate-900">{m.etiqueta}</td>
-                    {!discontinua && <td className="py-2 px-5 text-slate-600">{m.dias}</td>}
+                    {varias
+                      ? modalidades.map(x => {
+                          const d = m.porModalidad[x.key];
+                          return (
+                            <td key={x.key} className="py-2 px-5 text-slate-600">
+                              {(d?.modulos || 0).toLocaleString("es-AR")} mód.
+                              {d?.dias != null && <span className="text-[11px] text-slate-400"> · {d.dias} días</span>}
+                            </td>
+                          );
+                        })
+                      : conDias && <td className="py-2 px-5 text-slate-600">{m.porModalidad[unica.key].dias}</td>}
                     <td className="py-2 px-5 text-slate-600">{m.modulos.toLocaleString("es-AR")}</td>
                     <td className="py-2 px-5 text-slate-600">{m.valorModulo > 0 ? fmtMoneda(m.valorModulo) : "-"}</td>
                     <td className="py-2 px-5 font-semibold text-slate-900">{m.monto > 0 ? fmtMoneda(m.monto) : "-"}</td>
@@ -497,7 +579,9 @@ export default function CotizadorPolicia({ mostrarToast, expedientes, onAprobarY
               <tfoot>
                 <tr className="bg-slate-50 border-t border-slate-200">
                   <td className="py-2 px-5 font-semibold text-slate-900">Total</td>
-                  {!discontinua && <td className="py-2 px-5 font-semibold text-slate-900">{dias}</td>}
+                  {varias
+                    ? modalidades.map(x => <td key={x.key} className="py-2 px-5 font-semibold text-slate-900">{x.modulos.toLocaleString("es-AR")} mód.</td>)
+                    : conDias && <td className="py-2 px-5 font-semibold text-slate-900">{unica.dias}</td>}
                   <td className="py-2 px-5 font-semibold text-slate-900">{totalModulos.toLocaleString("es-AR")}</td>
                   <td className="py-2 px-5"></td>
                   <td className="py-2 px-5 font-semibold text-slate-900">{fmtMoneda(costoTotal)}</td>

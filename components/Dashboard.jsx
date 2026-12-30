@@ -538,6 +538,7 @@ export default function App() {
           dias: datos.dias,
           modulosPorDia: datos.modulosPorDia,
           cantidadOficiales: datos.cantidadOficiales,
+          modalidades: datos.modalidades,
           totalModulos: datos.totalModulos,
           costoTotal: datos.costoTotal,
           objeto: datos.objeto,
